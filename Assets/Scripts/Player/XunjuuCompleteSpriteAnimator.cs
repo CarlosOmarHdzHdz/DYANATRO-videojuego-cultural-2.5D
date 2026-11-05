@@ -5,7 +5,7 @@ using UnityEngine;
 // El arma equipada pertenece a la recompensa de misión, no a la textura.
 [DisallowMultipleComponent]
 [DefaultExecutionOrder(150)]
-public sealed class XunjuuCompleteSpriteAnimator : MonoBehaviour
+public sealed partial class XunjuuCompleteSpriteAnimator : MonoBehaviour
 {
     [SerializeField] private string completeSheetPath = "Sprites/Player/MacuahuitlComplete_4x4";
     [SerializeField] private string walkSheetPath = "Sprites/Player/MacuahuitlWalk_8x2";
@@ -36,6 +36,7 @@ public sealed class XunjuuCompleteSpriteAnimator : MonoBehaviour
     private Vector3 previousWorldPosition;
     private float travelled;
     private float walkCycleClock;
+    [SerializeField, Min(.1f)] private float walkCycleDistance = 2f;
     private int activeFrame;
     private Sprite[] balancedWalk;
     private readonly Dictionary<Sprite, HandPose> handPoses = new Dictionary<Sprite, HandPose>();
@@ -46,8 +47,7 @@ public sealed class XunjuuCompleteSpriteAnimator : MonoBehaviour
     }
     private static readonly int[] BalancedRows={0,7,2,5,4,5,2,7};
     private bool balancedActive;
-    private float lastMotionTime=-10;
-    public bool HasBalancedWalk=>balancedWalk!=null;
+    public bool HasBalancedWalk=>artSetReady || balancedWalk!=null;
     public bool HasSideWalkCorrection {get;private set;}
     private readonly Vector2[] walkRoots=new Vector2[32];
     private readonly Vector2[] actionRoots=new Vector2[32];
@@ -55,7 +55,7 @@ public sealed class XunjuuCompleteSpriteAnimator : MonoBehaviour
     public float TravelledDistance => travelled;
     // Clockwise from screen south: S, SW, W, NW, N, NE, E, SE.
     public int FacingIndex { get; private set; }
-    public bool HasDirectionalArt => directionalFrames != null;
+    public bool HasDirectionalArt => artSetReady || directionalFrames != null;
     public bool HasRefreshedArt => HasDirectionalArt || refinedFrames != null;
     public bool FacingAway => FacingIndex >= 3 && FacingIndex <= 5;
     public float FacingSign => FacingIndex >= 1 && FacingIndex <= 3 ? -1f : 1f;
@@ -69,6 +69,7 @@ public sealed class XunjuuCompleteSpriteAnimator : MonoBehaviour
         if(body!=null)body.interpolation=RigidbodyInterpolation.Interpolate;
         previousWorldPosition=transform.position;
         if(animator!=null)animator.applyRootMotion=false;
+        if (BuildArtSet()) return;
         completeTexture = Resources.Load<Texture2D>(completeSheetPath);
         walkTexture = Resources.Load<Texture2D>(walkSheetPath);
         completeFrames = BuildGrid(completeTexture, 4, 4, "MacuahuitlComplete");
@@ -147,6 +148,7 @@ public sealed class XunjuuCompleteSpriteAnimator : MonoBehaviour
 
     private void OnDestroy()
     {
+        DestroyArtSet();
         foreach (HandPose pose in handPoses.Values)
             if (pose.foreground != null) Destroy(pose.foreground);
         handPoses.Clear();
@@ -300,21 +302,29 @@ public sealed class XunjuuCompleteSpriteAnimator : MonoBehaviour
 
     private void AnimateDirectional()
     {
+        if (artSetReady) { AnimateArtSet(); return; }
+        // Keep the last rendered pose while menus freeze physics. Refresh the
+        // sample so resuming cannot turn a reposition into a walking step.
+        if (Time.timeScale <= 0f)
+        {
+            previousWorldPosition = transform.position;
+            return;
+        }
         bool dead=playerController.IsDead(),attack=playerController.IsAttacking(),jump=playerController.IsJumping();
         Vector3 velocity=body!=null?body.linearVelocity:Vector3.zero;
         Vector3 displacement=transform.position-previousWorldPosition;previousWorldPosition=transform.position;
         float distance=new Vector2(displacement.x,displacement.z).magnitude;
         if(distance>2f)distance=0; // Spawn/teleport is not a stride.
         float speed=distance/Mathf.Max(Time.deltaTime,.001f);
-        if(speed>.15f)lastMotionTime=Time.time;
         Vector3 direction=playerController.GetMoveDirection();
+        bool walking = speed > .15f && direction.sqrMagnitude > .01f;
         if(!attack && !dead && direction.sqrMagnitude>.01f && Camera.main!=null)
         {
             Quaternion yaw=Quaternion.Euler(0,Camera.main.transform.eulerAngles.y,0);
             Vector3 right=yaw*Vector3.right,forward=yaw*Vector3.forward;
             FacingIndex=DirectionIndex(new Vector2(Vector3.Dot(direction,right),Vector3.Dot(direction,forward)));
         }
-        int state=dead?4:attack?3:jump?2:Time.time-lastMotionTime<.09f?1:0;
+        int state=dead?4:attack?3:jump?2:walking?1:0;
         if(state!=previousRow){actionClock=0;previousRow=state;}
         actionClock+=Time.deltaTime;
         // Canonical front, profile, back and both three-quarter views. Mirror only the
@@ -324,10 +334,9 @@ public sealed class XunjuuCompleteSpriteAnimator : MonoBehaviour
         if(state==1)
         {
             travelled+=distance;
-            // Advance by time, not raw displacement: fast physics steps must not skip
-            // the passing poses (0 -> 1 -> 2 -> 3), which caused visible limp walking.
-            float cadence=Mathf.Lerp(7.2f,10.5f,Mathf.InverseLerp(.15f,4.5f,speed));
-            walkCycleClock+=Time.deltaTime*cadence;
+            // One full stride covers a fixed ground distance. Blocked movement
+            // cannot keep cycling feet, and slow movement keeps a slow cadence.
+            walkCycleClock = Mathf.Repeat(walkCycleClock + distance * 4f / walkCycleDistance, 4f);
             frame=Mathf.FloorToInt(walkCycleClock)%4;
         }
         else if(state==2)
@@ -336,11 +345,14 @@ public sealed class XunjuuCompleteSpriteAnimator : MonoBehaviour
             frame=(velocity.y>0f)?1:3;
         }
         else if(state==3) frame=actionClock<.1f?0:actionClock<.27f?1:0;
+        else if(state==0) walkCycleClock=0f;
         // Keep the angle even for reactions, instead of switching back to the old profile.
         spriteRenderer.sharedMaterial=directionalMaterial;
         spriteRenderer.sprite=directionalFrames[DirectionRows[FacingIndex]*4+frame];
         activeFrame=frame;
-        balancedActive=state==1 && balancedWalk!=null;
+        // Rest on the same registered art as walking, instead of switching
+        // silhouette, scale and hand position at every start and stop.
+        balancedActive=(state==0 || state==1) && balancedWalk!=null;
         if(balancedActive)
         {
             spriteRenderer.sprite=balancedWalk[BalancedRows[FacingIndex]*4+frame];
@@ -369,6 +381,16 @@ public sealed class XunjuuCompleteSpriteAnimator : MonoBehaviour
             Vector2 local = pose.localGrip;
             if(spriteRenderer.flipX)local.x=-local.x;
             if(spriteRenderer.flipY)local.y=-local.y;
+            if(artSetReady)
+            {
+                local=BreathingPoint(local);
+                var feedback=artHit!=null?artHit:GetComponent<XunjuuPlayerHitFeedback>();
+                if(feedback!=null)
+                {
+                    local=Vector2.Scale(local,new Vector2(1+feedback.VisualSquash,1-feedback.VisualSquash));
+                    local+=feedback.VisualOffset;
+                }
+            }
             return spriteRenderer.transform.TransformPoint(new Vector3(local.x,local.y,0));
         }
     }

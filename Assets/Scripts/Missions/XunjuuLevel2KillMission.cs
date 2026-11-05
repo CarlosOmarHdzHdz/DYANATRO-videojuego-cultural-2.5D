@@ -214,7 +214,7 @@ public sealed class XunjuuLevel2KillMission : MonoBehaviour
             if(herbalLearning!=null)herbalLearning.Begin();
         }
         XunjuuMissionNotice.For(this).Show("fauna-huerto","Jñiñi",
-            "La fauna ya está registrada.\nVisita el huerto de la comunidad y prepara tu morral.");
+            XunjuuNarrative.FaunaComplete);
         onAnimalMissionCompleted?.Invoke();
     }
 
@@ -482,7 +482,7 @@ public sealed class XunjuuLevel2KillMission : MonoBehaviour
     public string GetGuideLabel()
     {
         if (phase == MissionPhase.Animals)
-            return "Fauna por capturar";
+            return "Fauna por registrar";
         if (phase == MissionPhase.Enemies)
             return "Sombra del olvido";
         if (phase == MissionPhase.Boss)
@@ -500,6 +500,7 @@ public sealed class XunjuuLevel2KillMission : MonoBehaviour
         {
             if (component == null || !component.gameObject.activeInHierarchy)
                 continue;
+            if(component is XunjuuAnimalCapture capture&&!capture.IsAvailable)continue;
             float distance = HorizontalDistance(origin, component.transform.position);
             if (distance < best)
             {
@@ -765,19 +766,19 @@ public sealed class XunjuuLevel2KillMission : MonoBehaviour
         {
             case MissionPhase.Animals:
                 chapter="02 / REGISTRO DE FAUNA";count=defeatedAnimals;goal=animalsToDefeat;
-                instruction=$"{RemainingAnimals} animales por registrar.\nAcércate con cuidado y pulsa C.";break;
+                instruction=$"{RemainingAnimals} especies por registrar en tu memoria.\nAcércate sin atacar y pulsa C.";break;
             case MissionPhase.Herbal:
                 chapter="03 / SABERES DEL HUERTO";goal=3;
-                instruction="Reconoce las plantas y consulta sus fichas.\nDespués prepara una infusión en el morral [I].";break;
+                instruction="Aprende a reconocer y cuidar las plantas.\nConsulta sus fichas y prepara tu morral [I].";break;
             case MissionPhase.Enemies:
                 chapter="04 / LAS SOMBRAS DEL OLVIDO";count=defeatedEnemies;goal=enemiesToDefeat;
-                instruction=$"{RemainingEnemies} sombras por enfrentar. F: atacar.\nH: usar una infusión cuando falte salud.";break;
+                instruction=$"Abre el sendero: quedan {RemainingEnemies} sombras. F: atacar.\nH: usar una infusión cuando falte salud.";break;
             case MissionPhase.Boss:
                 chapter="05 / ENCUENTRO CON OCELOTL";
-                instruction="F: atacar · E: giro protector.\nConserva tus infusiones para cuando las necesites.";break;
+                instruction="Ocelotl guarda el último paso del regreso.\nF: atacar · E: giro protector · H: infusión.";break;
             case MissionPhase.Completed:
                 chapter="RECORRIDO COMPLETADO";count=goal=1;
-                instruction="El camino está libre.\nVuelve a la ludoteca y comparte lo aprendido.";break;
+                instruction="El camino está libre; cumple tu promesa.\nComparte las palabras y lo aprendido en el viaje.";break;
             default:
                 chapter="01 / MEMORIA DEL TERRITORIO";
                 instruction="Recupera las cinco flores de memoria.";break;
@@ -800,11 +801,11 @@ public sealed class XunjuuLevel2KillMission : MonoBehaviour
         if(phase==MissionPhase.Animals)return;
         var notice=XunjuuMissionNotice.For(this);
         if(phase==MissionPhase.Enemies)
-            notice.Show("preparacion-completa","B’epji","El morral está preparado.\nRecibes el Macuahuitl; usa H si necesitas recuperar salud.");
+            notice.Show("preparacion-completa","B’epji",XunjuuNarrative.PreparationComplete);
         else if(phase==MissionPhase.Boss)
-            notice.Show("sombras-completas","B’epji","Desafío completado: cinco sombras vencidas.\nUsa E para el giro protector y enfrenta a Ocelotl.");
+            notice.Show("sombras-completas","B’epji",XunjuuNarrative.ShadowsComplete);
         else if(phase==MissionPhase.Completed)
-            notice.Show("recorrido-completo","Jñiñi","Pueblo protegido.\nEl recorrido termina; comparte lo aprendido en la ludoteca.",true,6f);
+            notice.Show("recorrido-completo","Jñiñi",XunjuuNarrative.RouteComplete,true,6f);
     }
 
     private void OnValidate()

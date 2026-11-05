@@ -70,7 +70,7 @@ public static class XunjuuSettlementValidation
                 Check(tree.Form==0||tree.Form==2,"Non-regional tree form");
                 Check(!XunjuuSettlementPlan.Reserved(tree.Bounds.center,tree.CrownRadius+.6f),"Tree crown enters reserved path, field or building: "+tree.name);
                 foreach(var legacy in tree.GetComponentsInChildren<SpriteRenderer>())
-                    Check(legacy.forceRenderingOff,"Legacy tree sprite reappeared");
+                    Check(legacy.forceRenderingOff,"Legacy tree sprite reappeared: "+tree.name+" / "+legacy.name+" sprite="+(legacy.sprite!=null?legacy.sprite.name:"null")+" enabled="+legacy.enabled);
             }
             Check(XunjuuSettlementPlan.Houses.Count>=16,"Too few houses: "+XunjuuSettlementPlan.Houses.Count);
             int target=(int)typeof(DyanatroGameDirector).GetField("cornFieldCount",BindingFlags.Instance|BindingFlags.NonPublic)
@@ -122,10 +122,11 @@ public static class XunjuuSettlementValidation
             Check(Mathf.Abs(Vector3.Dot(forward,right))<.0001f,"Skewed movement basis");
             Check(Mathf.Abs(PlayerController.CameraRelativeMovement(1,1,35).magnitude-1)<.0001f,"Diagonal faster");
             var animator=player.GetComponent<XunjuuCompleteSpriteAnimator>();
-            var walk=(Sprite[])typeof(XunjuuCompleteSpriteAnimator).GetField("balancedWalk",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(animator);
+            var walk=(Sprite[])typeof(XunjuuCompleteSpriteAnimator).GetField(animator.HasReviewedWalk?"reviewedWalk":"balancedWalk",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(animator);
             Check(walk!=null,"Missing walk sprites");
-            for(int row=0;row<8;row++)for(int frame=1;frame<4;frame++)
-                Check(Mathf.Abs(walk[row*4].pixelsPerUnit-walk[row*4+frame].pixelsPerUnit)<.001f,"Scale changes in walk cycle");
+            int framesPerView=animator.HasReviewedWalk?8:4;
+            for(int row=0;row<walk.Length/framesPerView;row++)for(int frame=1;frame<framesPerView;frame++)
+                Check(Mathf.Abs(walk[row*framesPerView].pixelsPerUnit-walk[row*framesPerView+frame].pixelsPerUnit)<.001f,"Scale changes in walk cycle");
             var remedyTexture=Resources.Load<Texture2D>("Sprites/Items/InfusionHierbas_v2");
             Check(XunjuuMedicinalPlantCatalog.RemedySprite.name=="InfusionHierbas_v2","Old placeholder remedy: "+XunjuuMedicinalPlantCatalog.RemedySprite.name
                 +"; texture="+(remedyTexture!=null?remedyTexture.name+" readable="+remedyTexture.isReadable:"null"));

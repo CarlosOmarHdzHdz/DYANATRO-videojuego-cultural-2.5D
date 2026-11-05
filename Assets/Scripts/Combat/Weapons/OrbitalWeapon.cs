@@ -6,7 +6,7 @@ using UnityEngine;
 // Acción: sujetar el macuahuitl por el mango, animar el tajo y ejecutar Orbitasword.
 // ============================================================================
 [DisallowMultipleComponent]
-[DefaultExecutionOrder(200)]
+[DefaultExecutionOrder(240)]
 public sealed class OrbitalWeapon : MonoBehaviour
 {
     [Header("Xunjuú v0.1 - Ataque normal")]
@@ -46,6 +46,7 @@ public sealed class OrbitalWeapon : MonoBehaviour
     private Sprite equipmentSprite;
     private Material equipmentMaterial;
     private float directionalAttackProgress;
+    private MaterialPropertyBlock gripProperties;
 
     public bool IsBusy => isAttacking || isOrbiting;
     public bool UsesOriginalPlayerAttackAnimation => useOriginalPlayerAttackAnimation;
@@ -98,6 +99,7 @@ public sealed class OrbitalWeapon : MonoBehaviour
         if (bloom != null) bloom.Refresh(isOrbiting, player, currentAngle);
         if (isOrbiting && swordRenderer != null) swordRenderer.enabled = false;
         if (isOrbiting && gripRenderer != null) gripRenderer.enabled = false;
+        if (poseAnimator != null && poseAnimator.SuppressEquipmentSprite) SetVisible(false);
     }
 
     // ACCIÓN: iniciar un tajo visible de preparación, golpe y recuperación.
@@ -274,6 +276,23 @@ public sealed class OrbitalWeapon : MonoBehaviour
         // Rotate around the handle, never around the middle of the blade.
         const float restGripAngle = -32f;
         float angle = restGripAngle;
+        if (poseAnimator.HasCoherentReactions && (poseAnimator.ArtState == 2 || poseAnimator.ArtState == 5))
+        {
+            // A front-view right palm is on the left of the face. Carry the
+            // blade outward from that palm instead of diagonally over the face.
+            Vector3 localHand = playerRenderer.transform.InverseTransformPoint(poseAnimator.HandGripWorld);
+            angle = localHand.x * poseAnimator.FacingSign < 0 ? 32f : -32f;
+        }
+        if (poseAnimator.HasReviewedWalk && poseAnimator.ArtState == 1)
+        {
+            // Carry the blade outside the silhouette instead of diagonally
+            // through the legs, where only its tip looked like a floating item.
+            // Follow the near arm through both halves of the step. A fixed
+            // forward angle sent the blade through the legs on the back swing.
+            Vector3 localHand=playerRenderer.transform.InverseTransformPoint(poseAnimator.HandGripWorld);
+            float canonicalX=localHand.x*poseAnimator.FacingSign;
+            angle=Mathf.Lerp(125f,235f,Mathf.InverseLerp(-.28f,.28f,canonicalX));
+        }
         if(isAttacking)
         {
             float t=Mathf.Clamp01(directionalAttackProgress);
@@ -291,7 +310,7 @@ public sealed class OrbitalWeapon : MonoBehaviour
             transform.position+=poseAnimator.HandGripWorld-swordRenderer.transform.position;
         // At rest the actor occludes the blade, never the other way around.
         // Bring it forward only for a strike; fingers still cover the handle.
-        SetSwordSorting(!isAttacking || poseAnimator.FacingAway);
+        SetSwordSorting(poseAnimator.FacingAway);
         UpdateGripForeground(plane);
     }
 
@@ -307,7 +326,14 @@ public sealed class OrbitalWeapon : MonoBehaviour
         gripRenderer.sortingLayerID = playerRenderer.sortingLayerID;
         gripRenderer.sortingOrder = Mathf.Max(playerRenderer.sortingOrder, swordRenderer.sortingOrder) + 1;
         gripRenderer.transform.SetPositionAndRotation(poseAnimator.HandGripWorld, plane);
-        gripRenderer.transform.localScale = Vector3.one;
+        var feedback=player.GetComponent<XunjuuPlayerHitFeedback>();
+        float squash=feedback!=null?feedback.VisualSquash:0;
+        gripRenderer.transform.localScale = new Vector3(1+squash,(1-squash)*(1+poseAnimator.BreathingAmount),1);
+        if(gripProperties==null)gripProperties=new MaterialPropertyBlock();
+        playerRenderer.GetPropertyBlock(gripProperties);
+        gripProperties.SetTexture("_MainTex",playerRenderer.sprite.texture);
+        gripProperties.SetVector("_HitOffset",Vector4.zero);gripProperties.SetFloat("_HitSquash",0);gripProperties.SetFloat("_Breath",0);
+        gripRenderer.SetPropertyBlock(gripProperties);
     }
 
     private void OnDisable()
@@ -388,6 +414,7 @@ public sealed class OrbitalWeapon : MonoBehaviour
 
     private void SetVisible(bool visible)
     {
+        if (poseAnimator != null && poseAnimator.SuppressEquipmentSprite) visible = false;
         if (swordRenderer == null)
             swordRenderer = GetComponentInChildren<SpriteRenderer>();
         if (swordRenderer != null)

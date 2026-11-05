@@ -28,6 +28,7 @@ public sealed class XunjuuEnvironment3D : MonoBehaviour
     private Quaternion lastViewRotation;
     private bool viewCached,fadePending;
     private float nextTreeStateCheck;
+    private int lastReservationVersion = -1, lastConvertedCount = -1;
     public bool TreeClearanceReady { get; private set; }
     public int RelocatedTreeCount { get; private set; }
     public int UnresolvedTreeCount { get; private set; }
@@ -52,7 +53,10 @@ public sealed class XunjuuEnvironment3D : MonoBehaviour
             if(Time.timeScale<=0f&&TreeClearanceReady)continue;
             ConvertSprites();
             var meadow=GetComponent<XunjuuMeadowDressing>();
-            if(meadow!=null&&meadow.VillageReady&&XunjuuSettlementPlan.Fields.Count>0)ResolveTreeReservations();
+            int reservationVersion = XunjuuSettlementPlan.Houses.Count*10000+XunjuuSettlementPlan.Fields.Count*100+XunjuuSettlementPlan.Accesses.Count;
+            if(meadow!=null&&meadow.VillageReady&&XunjuuSettlementPlan.Fields.Count>0 &&
+                (!TreeClearanceReady || reservationVersion != lastReservationVersion || converted.Count != lastConvertedCount))
+                ResolveTreeReservations();
         }
     }
 
@@ -175,6 +179,7 @@ public sealed class XunjuuEnvironment3D : MonoBehaviour
         }
         foreach(var entry in trees)if(entry.visual!=null)entry.bounds=GetBounds(entry.visual.gameObject);
         Physics.SyncTransforms();TreeClearanceReady=UnresolvedTreeCount==0;
+        lastReservationVersion=version;lastConvertedCount=converted.Count;
     }
 
     private void ConfigureLightingAndGround()

@@ -62,3 +62,8 @@ output/visual-review/*.txt
 
 # Todos los resultados generados son locales; los informes ya versionados se conservan.
 /output/
+
+# Exportaciones y vistas previas generadas; los originales se conservan en Tools/Art/Source.
+/Exports/
+__pycache__/
+*.py[cod]

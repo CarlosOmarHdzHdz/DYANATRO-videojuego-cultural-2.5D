@@ -22,6 +22,7 @@ public sealed class XunjuuLevelOptimizer : MonoBehaviour
         public Collider[] colliders;
         public bool[] softColliders;
         public int childCount;
+        public XunjuuRegionalTree regionalTree;
     }
 
     private readonly List<Entry> entries = new List<Entry>();
@@ -120,6 +121,12 @@ public sealed class XunjuuLevelOptimizer : MonoBehaviour
             if (entry.interactable == null)
                 continue;
 
+            // A tree can be converted after this entry was cached. Do not let
+            // a distance update re-enable its superseded billboard/collider.
+            if (entry.regionalTree == null && entry.interactable is TreeInteractivo)
+                entry.regionalTree = entry.interactable.GetComponent<XunjuuRegionalTree>();
+            bool replacedTree = entry.regionalTree != null && entry.regionalTree.Visual != null;
+
             Vector3 delta = entry.interactable.transform.position - player.position;
             delta.y = 0f;
             float distanceSqr = delta.sqrMagnitude;
@@ -131,6 +138,12 @@ public sealed class XunjuuLevelOptimizer : MonoBehaviour
             {
                 if (renderer == null)
                     continue;
+                if (replacedTree && renderer is SpriteRenderer)
+                {
+                    renderer.forceRenderingOff = true;
+                    renderer.enabled = false;
+                    continue;
+                }
                 renderer.forceRenderingOff = false;
                 if (renderer.enabled != visible)
                     renderer.enabled = visible;
@@ -139,6 +152,8 @@ public sealed class XunjuuLevelOptimizer : MonoBehaviour
             {
                 Collider collider = entry.colliders[i];
                 if(collider==null)continue;
+                if (replacedTree && !collider.isTrigger && !collider.transform.IsChildOf(entry.regionalTree.Visual.transform))
+                { collider.enabled = false; continue; }
                 bool enabledForCollision=collisionEnabled;
                 if(entry.softColliders[i])
                 {if(collider is MeshCollider mesh && !mesh.convex)enabledForCollision=false;else collider.isTrigger=true;}

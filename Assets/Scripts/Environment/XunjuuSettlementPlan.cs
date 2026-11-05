@@ -4,7 +4,14 @@ using UnityEngine;
 // Reservas compartidas: casas, accesos, cultivos y huerto nunca se superponen.
 public static class XunjuuSettlementPlan
 {
-    public struct Access { public Vector3 door, junction; public float width; public Vector3[] points; }
+    public struct Access
+    {
+        public Vector3 door, junction;
+        public float width;
+        public Vector3[] points;
+        internal Bounds footprint;
+        internal bool hasFootprint;
+    }
     public const float VillagePathExtent = 230f;
     private static bool initialized;
     public static Vector3 Origin { get; private set; }
@@ -46,7 +53,9 @@ public static class XunjuuSettlementPlan
             points[i] = u*u*u*door + 3f*u*u*t*first + 3f*u*t*t*second + t*t*t*junction;
         }
         points[0] = door; points[count] = junction;
-        return new Access { door = door, junction = junction, width = width, points = points };
+        var footprint = new Bounds(points[0], Vector3.zero);
+        for (int i = 1; i < points.Length; i++) footprint.Encapsulate(points[i]);
+        return new Access { door = door, junction = junction, width = width, points = points, footprint = footprint, hasFootprint = true };
     }
 
     public static float AccessDistance(Vector3 p, Access access)
@@ -68,7 +77,13 @@ public static class XunjuuSettlementPlan
     {
         if (Mathf.Abs(p.x - MainPathAt(p.z).x) < MainPathHalfWidth(p.z) + .8f + margin) return true;
         foreach (Access access in Accesses)
-            if (AccessDistance(p, access) < access.width * 1.2f + .25f + margin) return true;
+        {
+            float clearance = access.width * 1.2f + .25f + margin;
+            // A point outside the expanded polyline bounds cannot be close to
+            // any of its segments. Keep the precise check for nearby accesses.
+            if (access.hasFootprint && !ContainsXZ(access.footprint, p, clearance)) continue;
+            if (AccessDistance(p, access) < clearance) return true;
+        }
         return false;
     }
     public static bool ContainsXZ(Bounds b, Vector3 p, float margin = 0)

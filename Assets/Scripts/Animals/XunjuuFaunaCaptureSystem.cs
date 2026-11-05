@@ -16,6 +16,8 @@ public sealed class XunjuuFaunaCaptureSystem : MonoBehaviour
     private Text noticeText;
     private Coroutine noticeRoutine;
     private float nextScan;
+    private DyanatroGameDirector director;
+    private XunjuuMissionNotice missionNotice;
     private readonly Collider[] nearbyColliders = new Collider[32];
 
     private void Awake()
@@ -35,7 +37,7 @@ public sealed class XunjuuFaunaCaptureSystem : MonoBehaviour
             nearest = FindNearestCapture();
         }
 
-        bool visible = Time.timeScale > 0f && nearest != null && nearest.IsAvailable;
+        bool visible = HudAllowed() && nearest != null && nearest.IsAvailable;
         if (promptGroup != null)
             promptGroup.alpha = visible ? 1f : 0f;
         if (visible && promptText != null)
@@ -97,15 +99,15 @@ public sealed class XunjuuFaunaCaptureSystem : MonoBehaviour
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920f, 1080f);
 
-        promptGroup = CreateMessage(canvasObject.transform, "Indicacion_Captura", new Vector2(0f, 92f), new Vector2(720f, 58f), out promptText);
+        promptGroup = CreateMessage(canvasObject.transform, "Indicacion_Captura", new Vector2(0f, 144f), new Vector2(740f, 54f), out promptText);
         promptGroup.alpha = 0f;
-        noticeGroup = CreateMessage(canvasObject.transform, "Aviso_Captura", new Vector2(0f, 260f), new Vector2(680f, 92f), out noticeText);
+        noticeGroup = CreateMessage(canvasObject.transform, "Aviso_Captura", new Vector2(0f, 214f), new Vector2(620f, 68f), out noticeText);
         noticeGroup.alpha = 0f;
     }
 
     private static CanvasGroup CreateMessage(Transform parent, string name, Vector2 position, Vector2 size, out Text text)
     {
-        GameObject panel = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(CanvasGroup));
+        GameObject panel = new GameObject(name, typeof(RectTransform), typeof(XunjuuRoundedImage), typeof(CanvasGroup));
         panel.transform.SetParent(parent, false);
         RectTransform rect = panel.GetComponent<RectTransform>();
         rect.anchorMin = new Vector2(.5f, 0f);
@@ -116,7 +118,7 @@ public sealed class XunjuuFaunaCaptureSystem : MonoBehaviour
         panel.GetComponent<Image>().color = new Color(.025f, .075f, .055f, .94f);
         Outline outline = panel.AddComponent<Outline>();
         outline.effectColor = new Color(.92f, .66f, .20f, .9f);
-        outline.effectDistance = new Vector2(2f, -2f);
+        outline.effectDistance = new Vector2(1f, -1f);
 
         GameObject textObject = new GameObject("Texto", typeof(RectTransform), typeof(Text));
         textObject.transform.SetParent(panel.transform, false);
@@ -150,10 +152,20 @@ public sealed class XunjuuFaunaCaptureSystem : MonoBehaviour
     private IEnumerator ShowNotice(string displayName, bool newCard)
     {
         noticeText.text = (newCard ? "NUEVA FICHA EN LA LUDOTECA\n" : "OBSERVACIÓN REGISTRADA\n") + displayName;
-        noticeGroup.alpha = 1f;
-        yield return new WaitForSeconds(2.4f);
+        float elapsed=0;
+        while(elapsed<2.4f)
+        {
+            noticeGroup.alpha=HudAllowed()?1:0;
+            elapsed+=Time.deltaTime;yield return null;
+        }
         noticeGroup.alpha = 0f;
         noticeRoutine = null;
+    }
+    private bool HudAllowed()
+    {
+        if(director==null)director=FindFirstObjectByType<DyanatroGameDirector>();
+        if(missionNotice==null&&director!=null)missionNotice=director.GetComponent<XunjuuMissionNotice>();
+        return Time.timeScale>0&&(director==null||director.IsGameplayHudVisible)&&!(missionNotice!=null&&missionNotice.HasNotice);
     }
 
     private void OnDestroy()

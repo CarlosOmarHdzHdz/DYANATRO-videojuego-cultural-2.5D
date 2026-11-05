@@ -40,7 +40,9 @@ public sealed class XunjuuCrop : XunjuuHitInteractable
     private int remainingPruningHits;
     private float growthStartedAt;
     private Vector3 stableScale;
-    private Coroutine shakeRoutine;
+    private float collisionHeight, collisionRadius, collisionBase;
+    private float hitFlashUntil;
+    private Color growthColor = Color.white;
 
     public CropState State => state;
     public string CropId => cropId;
@@ -70,6 +72,13 @@ public sealed class XunjuuCrop : XunjuuHitInteractable
             SetReady();
     }
 
+    private void LateUpdate()
+    {
+        if(cropRenderer==null||state==CropState.Empty)return;
+        float pulse=Mathf.Clamp01((hitFlashUntil-Time.time)/.14f);
+        cropRenderer.color=Color.Lerp(growthColor,new Color(1f,.84f,.40f),pulse*.65f);
+    }
+
     private void OnValidate()
     {
         growthSeconds = Mathf.Max(1f, growthSeconds);
@@ -83,14 +92,7 @@ public sealed class XunjuuCrop : XunjuuHitInteractable
         if (state == CropState.Empty)
         {
             Plant();
-            return true;
-        }
-
-        if (state == CropState.Growing)
-        {
-            growthStartedAt -= Mathf.Min(growthSeconds * 0.2f, Mathf.Max(1, damage) * 0.08f);
-            PlayHitAnimation();
-            return true;
+            return state != CropState.Empty;
         }
 
         remainingPruningHits--;
@@ -104,6 +106,7 @@ public sealed class XunjuuCrop : XunjuuHitInteractable
     [ContextMenu("Xunjuú v0.1/Cultivar")]
     public void Plant()
     {
+        if(state==CropState.Empty&&IsPassageOccupied())return;
         StopAllCoroutines();
         state = CropState.Growing;
         growthStartedAt = Time.time;
@@ -126,7 +129,9 @@ public sealed class XunjuuCrop : XunjuuHitInteractable
     private void Harvest(GameObject source)
     {
         Vector3 dropPosition = transform.position + Vector3.up * 0.32f;
-        if (harvestDropPrefab != null)
+        // Young stalks can also be cleared, but only mature maize yields cobs.
+        bool mature=state==CropState.Ready;
+        if (mature && harvestDropPrefab != null)
         {
             GameObject drop = Instantiate(harvestDropPrefab, dropPosition, Quaternion.identity);
             drop.name = "Cosecha_" + harvestDisplayName;
@@ -136,7 +141,7 @@ public sealed class XunjuuCrop : XunjuuHitInteractable
             pickup.Configure(harvestItemId, harvestDisplayName, harvestAmount, inventoryIcon);
             pickup.Launch(dropPosition);
         }
-        else
+        else if(mature)
         {
             XunjuuWorldItemPickup.Spawn(dropPosition, harvestItemId, harvestDisplayName, harvestAmount, inventoryIcon);
         }
@@ -150,7 +155,23 @@ public sealed class XunjuuCrop : XunjuuHitInteractable
     private IEnumerator Regrow()
     {
         yield return new WaitForSeconds(regrowDelay);
+        // Do not regrow a solid stalk around a player using the cleared passage.
+        while (true)
+        {
+            if (!IsPassageOccupied()) break;
+            yield return new WaitForSeconds(.5f);
+        }
         Plant();
+    }
+
+    private bool IsPassageOccupied()
+    {
+        var player=FindFirstObjectByType<PlayerController>();
+        if(player==null||cropCollider==null)return false;
+        Bounds passage=cropCollider.bounds;passage.Expand(.15f);
+        foreach(var shape in player.GetComponentsInChildren<Collider>())
+            if(shape.enabled&&!shape.isTrigger&&passage.Intersects(shape.bounds))return true;
+        return false;
     }
 
     private void ApplyVisualState()
@@ -162,13 +183,13 @@ public sealed class XunjuuCrop : XunjuuHitInteractable
         else
         {
             growthStartedAt = Time.time;
+            SetRendererVisible(true);
             ApplyGrowthVisual(0f);
         }
     }
 
     private void ApplyGrowthVisual(float progress)
     {
-        SetRendererVisible(true);
         if (cropRenderer == null)
             return;
 
@@ -181,24 +202,14 @@ public sealed class XunjuuCrop : XunjuuHitInteractable
 
         float scale = Mathf.Lerp(0.38f, 1f, Mathf.SmoothStep(0f, 1f, progress));
         transform.localScale = new Vector3(stableScale.x * scale, stableScale.y * scale, stableScale.z);
-        cropRenderer.color = Color.Lerp(new Color(0.48f, 0.8f, 0.24f, 1f), Color.white, progress);
+        UpdateColliderShape();
+        growthColor = Color.Lerp(new Color(0.48f, 0.8f, 0.24f, 1f), Color.white, progress);
     }
 
     private void PlayHitAnimation()
     {
-        if (shakeRoutine != null)
-            StopCoroutine(shakeRoutine);
-        shakeRoutine = StartCoroutine(Shake());
-    }
-
-    private IEnumerator Shake()
-    {
-        Vector3 origin = transform.localPosition;
-        transform.localPosition = origin + Vector3.right * 0.05f;
-        yield return null;
-        transform.localPosition = origin - Vector3.right * 0.05f;
-        yield return null;
-        transform.localPosition = origin;
+        // A brief colour pulse gives feedback without shifting the stalk or its collider.
+        hitFlashUntil=Time.time+.14f;
     }
 
     private void EnsureCollider()
@@ -207,12 +218,27 @@ public sealed class XunjuuCrop : XunjuuHitInteractable
         if (cropCollider == null)
         {
             CapsuleCollider capsule = gameObject.AddComponent<CapsuleCollider>();
-            capsule.center = new Vector3(0f, 0.65f, 0f);
-            capsule.radius = 0.32f;
-            capsule.height = 1.3f;
             capsule.isTrigger = false;
             cropCollider = capsule;
         }
+        float visualHeight=cropRenderer!=null&&cropRenderer.sprite!=null?cropRenderer.bounds.size.y:1.6f;
+        collisionHeight=Mathf.Clamp(visualHeight*.85f,1.3f,2.1f);
+        collisionRadius=.34f;
+        collisionBase=cropRenderer!=null&&cropRenderer.sprite!=null?cropRenderer.bounds.min.y-transform.position.y:0f;
+        UpdateColliderShape();
+    }
+
+    private void UpdateColliderShape()
+    {
+        if(!(cropCollider is CapsuleCollider capsule))return;
+        // Root scale belongs to the artwork. The physical stalk keeps world dimensions
+        // during growth, so a short plant is still reachable by the player's hit volume.
+        Vector3 scale=transform.lossyScale;
+        float horizontal=Mathf.Max(.001f,Mathf.Max(Mathf.Abs(scale.x),Mathf.Abs(scale.z)));
+        float vertical=Mathf.Max(.001f,Mathf.Abs(scale.y));
+        capsule.direction=1;capsule.radius=collisionRadius/horizontal;
+        capsule.height=Mathf.Max(capsule.radius*2,collisionHeight/vertical);
+        capsule.center=new Vector3(0,(collisionBase+collisionHeight*.5f)/vertical,0);
     }
 
     private void EnsureEditableName()
@@ -228,6 +254,9 @@ public sealed class XunjuuCrop : XunjuuHitInteractable
         if (cropRenderer != null)
             cropRenderer.enabled = visible;
         if (cropCollider != null)
-            cropCollider.enabled = visible || state == CropState.Empty;
+        {
+            // Empty soil is still hittable for planting but no longer blocks movement.
+            cropCollider.isTrigger = state == CropState.Empty;
+        }
     }
 }

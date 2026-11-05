@@ -103,6 +103,7 @@ public class PlayerController : MonoBehaviour
     private float lastSetSpeed = -1f;
     private bool isDead = false;
     private float nextFootstepTime = 0f;
+    private Vector3 footstepPosition;
     private float nextOrbitalAttackTime;
     private Coroutine attackRoutine;
     private Coroutine attackAudioStopRoutine;
@@ -124,6 +125,7 @@ public class PlayerController : MonoBehaviour
     void Start()
     {
         rb = GetComponent<Rigidbody>();
+        footstepPosition=rb!=null?rb.position:transform.position;
         spriteRenderer = GetComponent<SpriteRenderer>();
         animator = GetComponent<Animator>();
         audioSource = GetComponent<AudioSource>();
@@ -361,6 +363,8 @@ public class PlayerController : MonoBehaviour
 
     void FixedUpdate()
     {
+        Vector3 position=rb!=null?rb.position:transform.position;
+        Vector3 step=position-footstepPosition;step.y=0;footstepPosition=position;
         if (isDead)
         {
             if (rb != null)
@@ -368,10 +372,12 @@ public class PlayerController : MonoBehaviour
             return;
         }
 
-        if (!isAttacking && !isJumping)
+        if (!isAttacking)
             Move();
+        else if(rb!=null)
+            rb.linearVelocity=new Vector3(0,rb.linearVelocity.y,0);
 
-        TryPlayFootsteps();
+        TryPlayFootsteps(step.sqrMagnitude);
 
         // ============================================
         // BILLBOARD: El sprite siempre mira a la cámara
@@ -426,12 +432,12 @@ public class PlayerController : MonoBehaviour
         return false;
     }
 
-    private void TryPlayFootsteps()
+    private void TryPlayFootsteps(float distanceSquared)
     {
         if (audioSource == null || footstepSound == null || isDead || isJumping || isAttacking || !isGrounded)
             return;
 
-        if (moveInput.magnitude < 0.18f || Time.time < nextFootstepTime)
+        if (moveInput.magnitude < 0.18f || distanceSquared<.00001f || distanceSquared>1f || Time.time < nextFootstepTime)
             return;
 
         float footstepPitch = Random.Range(0.88f, 1.08f);
@@ -532,24 +538,32 @@ public class PlayerController : MonoBehaviour
     private bool DetectEnemies()
     {
         Vector3 attackCenter = GetAttackCenter(attackRange * 0.65f);
-        Collider[] hitObjects = Physics.OverlapSphere(attackCenter, attackRange, GetAttackLayerMask());
+        Collider[] hitObjects = Physics.OverlapSphere(attackCenter, attackRange, GetAttackLayerMask(), QueryTriggerInteraction.Collide);
         System.Collections.Generic.HashSet<int> hitTargets = new System.Collections.Generic.HashSet<int>();
         bool hitSomething = false;
 
         foreach (Collider obj in hitObjects)
         {
             if (DamageEnemyOrInteractable(obj, attackDamage, hitTargets))
+            {
                 hitSomething = true;
+                XunjuuCombatImpactFeedback.Emit(this, obj != null ? obj.bounds.ClosestPoint(attackCenter) : attackCenter, false, true);
+            }
         }
+        if (!hitSomething) XunjuuCombatImpactFeedback.Emit(this, attackCenter, false, false);
         return hitSomething;
     }
 
     private Vector3 GetAttackCenter(float forwardOffset)
     {
-        Vector3 direction = moveDirection.sqrMagnitude > 0.01f ? moveDirection.normalized : transform.forward;
+        Vector3 direction = moveDirection.normalized;
         direction.y = 0f;
         if (direction.sqrMagnitude < 0.01f)
-            direction = transform.forward;
+        {
+            var pose=GetComponent<XunjuuCompleteSpriteAnimator>();
+            float angle=(pose!=null?pose.FacingIndex:0)*45*Mathf.Deg2Rad;
+            direction=CameraRelativeMovement(-Mathf.Sin(angle),-Mathf.Cos(angle),Camera.main!=null?Camera.main.transform.eulerAngles.y:0);
+        }
 
         return transform.position + direction.normalized * forwardOffset + Vector3.up * 0.45f;
     }
@@ -681,8 +695,11 @@ public class PlayerController : MonoBehaviour
             if (!DamageEnemyOrInteractable(enemy, swordDamage, hitTargets))
                 continue;
             hitSomething = true;
+            XunjuuCombatImpactFeedback.Emit(this, enemy != null ? enemy.bounds.ClosestPoint(attackPosition) : attackPosition, true, true);
             Debug.Log($"⚔️ ESPADA! {swordDamage} de daño a {enemy.name}");
         }
+
+        if (!hitSomething) XunjuuCombatImpactFeedback.Emit(this, attackPosition, true, false);
 
         PlaySynchronizedAttackSound(swordAttackSound, hitSomething ? 1f : 0.8f, swordDuration - impactDelay);
         if (swordImpactAccentSound != null && audioSource != null)
@@ -851,6 +868,7 @@ public class PlayerController : MonoBehaviour
     }
 
     public bool HasOrbitalWeapon() => orbitalWeapon != null;
+    public bool IsWeaponOrbiting => orbitalWeapon != null && orbitalWeapon.IsOrbiting();
     public bool HasOrbitalAttackUnlocked() => orbitalWeapon != null && orbitalAttackUnlocked;
     public float OrbitalCooldownRemaining => Mathf.Max(0f, nextOrbitalAttackTime - Time.time);
 
@@ -1063,6 +1081,11 @@ public class PlayerController : MonoBehaviour
     public float SwordAttackCooldown => swordAttackCooldown;
     public bool IsAttackAudioPlaying => attackAudioSource != null && attackAudioSource.isPlaying;
     public bool IsSwordAnimationActive => swordAnimationActive;
+    public float VisualAttackImpactDelay => swordAnimationActive
+        ? Mathf.Min(swordAttackImpactDelay, VisualAttackDuration * .7f)
+        : Mathf.Min(basicAttackImpactDelay, attackDuration * .75f);
+    public float VisualAttackDuration => swordAnimationActive && orbitalWeapon != null
+        ? Mathf.Max(.2f, orbitalWeapon.GetAttackDuration()) : attackDuration;
     public bool IsBasicAttackAnimationPlaying => IsAnimatorStateActive("Attack");
     public bool IsSwordAttackAnimationPlaying => IsAnimatorStateActive("SwordAttack");
     public bool IsDead() => isDead;

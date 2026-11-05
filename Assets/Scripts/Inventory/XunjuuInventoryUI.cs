@@ -62,36 +62,45 @@ public sealed class XunjuuInventoryUI : MonoBehaviour
     {
         root=new GameObject("Inventario_Xunjuu_UI",typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));root.transform.SetParent(transform,false);
         var canvas=root.GetComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=2700;
-        var scaler=root.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;scaler.referenceResolution=new Vector2(1920,1080);scaler.matchWidthOrHeight=0;
+        var scaler=root.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;scaler.referenceResolution=new Vector2(1920,1080);scaler.screenMatchMode=CanvasScaler.ScreenMatchMode.Expand;
         GameStateManager.RegisterHud(root,false);
-        open=XunjuuInterfaceTheme.Button(root.transform,"Abrir_Inventario","MORRAL  [I]",new Vector2(220,54),Vector2.zero,Toggle);
+        open=XunjuuInterfaceTheme.Button(root.transform,"Abrir_Inventario","MORRAL   [I]",new Vector2(228,70),Vector2.zero,Toggle);
         var openRect=open.GetComponent<RectTransform>();openRect.anchorMin=openRect.anchorMax=openRect.pivot=new Vector2(1,0);openRect.anchoredPosition=new Vector2(-26,24);
+        open.GetComponent<Image>().color=new Color(.31f,.20f,.12f,.98f);
+        var openLabel=open.transform.Find("Etiqueta").GetComponent<RectTransform>();openLabel.anchoredPosition=new Vector2(28,0);openLabel.sizeDelta=new Vector2(166,48);
+        BagEmblem(open.transform,new Vector2(-82,1),.60f);
         dim=Surface(root.transform,"Fondo_Modal",Vector2.zero,Vector2.zero,new Color(.015f,.025f,.023f,.80f));
         var dr=dim.GetComponent<RectTransform>();dr.anchorMin=Vector2.zero;dr.anchorMax=Vector2.one;dr.offsetMin=dr.offsetMax=Vector2.zero;dim.GetComponent<Image>().raycastTarget=true;
-        panel=XunjuuModalStyle.Card(dim.transform,"Panel_Inventario",new Vector2(1280,840),Vector2.zero);
-        Label(panel.transform,"Titulo","MORRAL  /  MEMORIA Y CUIDADO",30,new Vector2(1050,46),new Vector2(-63,365),XunjuuInterfaceTheme.Paper);
-        capacity=Label(panel.transform,"Capacidad","",18,new Vector2(1110,30),new Vector2(-33,326),XunjuuInterfaceTheme.Muted);
+        panel=new GameObject("Panel_Inventario",typeof(RectTransform),typeof(XunjuuMorralGraphic));panel.transform.SetParent(dim.transform,false);
+        XunjuuInterfaceTheme.Rect(panel,new Vector2(1440,1000),new Vector2(0,-20));
+        panel.GetComponent<XunjuuMorralGraphic>().raycastTarget=false;panel.AddComponent<XunjuuPanelReveal>();
+        BagEmblem(panel.transform,new Vector2(-575,365),.70f);
+        Label(panel.transform,"Titulo","MI MORRAL",32,new Vector2(880,42),new Vector2(-69,374),XunjuuInterfaceTheme.Paper);
+        Label(panel.transform,"Subtitulo","PALABRAS, SEMILLAS Y CUIDADO",13,new Vector2(880,24),new Vector2(-69,341),new Color(.88f,.74f,.54f));
+        capacity=Label(panel.transform,"Capacidad","",17,new Vector2(1110,30),new Vector2(-33,298),new Color(.98f,.90f,.75f));
         XunjuuModalStyle.Action(panel.transform,"Cerrar","×",new Vector2(44,44),new Vector2(590,365),()=>SetVisible(false),XunjuuModalStyle.Quiet);
         string[] names={"TODO","MEMORIA","PLANTAS","PREPARADOS"};
         for(int i=0;i<4;i++)
         {
             int selected=i;
-            tabs.Add(XunjuuModalStyle.Action(panel.transform,"Filtro_"+i,names[i],new Vector2(177,38),new Vector2(-499+i*189,276),()=>{filter=selected;Refresh();},XunjuuModalStyle.Accent));
+            var tab=XunjuuModalStyle.Action(panel.transform,"Filtro_"+i,names[i],new Vector2(177,38),new Vector2(-499+i*189,254),()=>{filter=selected;Refresh();},new Color(.74f,.52f,.28f));
+            tabs.Add(tab);
+            Surface(tab.transform,"Pespunte",new Vector2(151,1),new Vector2(0,-14),new Color(.85f,.67f,.42f,.5f));
         }
-        var viewport=Surface(panel.transform,"Cuadricula_Objetos",new Vector2(752,474),new Vector2(-218,0),new Color(.09f,.15f,.13f));
+        var viewport=Surface(panel.transform,"Cuadricula_Objetos",new Vector2(752,452),new Vector2(-218,-11),new Color(.20f,.14f,.10f));
         viewport.AddComponent<RectMask2D>();
         var content=new GameObject("Objetos_Con_Sprites",typeof(RectTransform),typeof(GridLayoutGroup),typeof(ContentSizeFitter));content.transform.SetParent(viewport.transform,false);cells=content.GetComponent<RectTransform>();
         cells.anchorMin=new Vector2(0,1);cells.anchorMax=Vector2.one;cells.pivot=new Vector2(.5f,1);cells.sizeDelta=Vector2.zero;
         var grid=content.GetComponent<GridLayoutGroup>();grid.constraint=GridLayoutGroup.Constraint.FixedColumnCount;grid.constraintCount=5;grid.cellSize=new Vector2(136,132);grid.spacing=new Vector2(10,10);grid.padding=new RectOffset(16,16,16,16);
         content.GetComponent<ContentSizeFitter>().verticalFit=ContentSizeFitter.FitMode.PreferredSize;
         var scroll=viewport.AddComponent<ScrollRect>();scroll.viewport=viewport.GetComponent<RectTransform>();scroll.content=cells;scroll.horizontal=false;scroll.scrollSensitivity=24;scroll.movementType=ScrollRect.MovementType.Clamped;
-        var detail=Surface(panel.transform,"Ficha_Objeto",new Vector2(752,156),new Vector2(-218,-326),XunjuuModalStyle.Inset);
+        var detail=Pocket(panel.transform,"Ficha_Objeto",new Vector2(752,156),new Vector2(-218,-326),new Color(.24f,.17f,.12f));
         var portraitPlate=Surface(detail.transform,"Fondo_Retrato",new Vector2(112,128),new Vector2(-306,0),new Color(.85f,.88f,.79f));
         portrait=Surface(portraitPlate.transform,"Retrato",new Vector2(96,112),Vector2.zero,Color.white).GetComponent<Image>();portrait.preserveAspect=true;
         itemCategory=Label(detail.transform,"Categoria","",13,new Vector2(570,22),new Vector2(43,48),XunjuuInterfaceTheme.Gold);
         itemName=Label(detail.transform,"Nombre","",21,new Vector2(570,28),new Vector2(43,20),XunjuuInterfaceTheme.Paper);
         itemDescription=Label(detail.transform,"Descripcion","",17,new Vector2(570,70),new Vector2(43,-27),XunjuuInterfaceTheme.Muted,TextAnchor.UpperLeft);
-        var workshop=Surface(panel.transform,"Preparacion_Herbal",new Vector2(408,680),new Vector2(420,-52),XunjuuInterfaceTheme.Paper);
+        var workshop=Pocket(panel.transform,"Preparacion_Herbal",new Vector2(408,680),new Vector2(420,-52),XunjuuInterfaceTheme.Paper);
         Label(workshop.transform,"Titulo","PREPARACIÓN DE HIERBAS",15,new Vector2(360,28),new Vector2(0,298),XunjuuInterfaceTheme.Forest,TextAnchor.MiddleCenter);
         Label(workshop.transform,"Nombre","Infusión de hierbas",25,new Vector2(360,40),new Vector2(0,259),XunjuuInterfaceTheme.Ink,TextAnchor.MiddleCenter).fontStyle=FontStyle.Bold;
         var icon=Surface(workshop.transform,"Infusion",new Vector2(118,118),new Vector2(0,175),Color.white).GetComponent<Image>();icon.sprite=XunjuuMedicinalPlantCatalog.RemedySprite;icon.preserveAspect=true;
@@ -106,6 +115,19 @@ public sealed class XunjuuInventoryUI : MonoBehaviour
         Label(workshop.transform,"Advertencia","Receta ficticia del juego.\nNo es una recomendación médica.",13,new Vector2(360,34),new Vector2(0,-319),XunjuuInterfaceTheme.Forest,TextAnchor.MiddleCenter);
         panel.SetActive(false);dim.SetActive(false);
     }
+    private static void BagEmblem(Transform parent,Vector2 at,float scale)
+    {
+        var bag=new GameObject("Icono_Morral",typeof(RectTransform),typeof(XunjuuMorralGraphic));bag.transform.SetParent(parent,false);
+        XunjuuInterfaceTheme.Rect(bag,new Vector2(100,100)*scale,at);
+        var graphic=bag.GetComponent<XunjuuMorralGraphic>();graphic.Compact=true;graphic.raycastTarget=false;
+    }
+    private static GameObject Pocket(Transform parent,string name,Vector2 size,Vector2 at,Color color)
+    {
+        var pocket=Surface(parent,name,size,at,color);pocket.GetComponent<XunjuuRoundedImage>().CornerRadius=17;
+        for(float x=-size.x*.5f+14;x<size.x*.5f-12;x+=14)
+            Surface(pocket.transform,"Costura",new Vector2(6,1),new Vector2(x,size.y*.5f-7),new Color(.64f,.43f,.25f,.60f));
+        return pocket;
+    }
     private bool Matches(XunjuuInventory.Slot slot)
         => filter==0||filter==1&&slot.Kind==XunjuuItemCatalog.ItemKind.MemoryFlower||filter==2&&slot.Kind==XunjuuItemCatalog.ItemKind.MedicinalIngredient||filter==3&&slot.Kind==XunjuuItemCatalog.ItemKind.Preparation;
     private void InventoryChanged(){if(IsPanelOpen)Refresh();}
@@ -117,8 +139,8 @@ public sealed class XunjuuInventoryUI : MonoBehaviour
         int count=filter==0?inventory.Capacity:Mathf.Max(5,visibleItems.Count);
         for(int i=0;i<count;i++)Slot(i);
         for(int i=count;i<slotViews.Count;i++)slotViews[i].root.SetActive(false);
-        for(int i=0;i<tabs.Count;i++)tabs[i].GetComponent<Image>().color=i==filter?new Color(.30f,.42f,.30f):XunjuuInterfaceTheme.Forest;
-        capacity.text=inventory.Items.Count+" / "+inventory.Capacity+" tipos de objetos  ·  Flores de memoria, ingredientes y preparados separados";
+        for(int i=0;i<tabs.Count;i++)tabs[i].GetComponent<Image>().color=i==filter?new Color(.64f,.36f,.19f):new Color(.27f,.18f,.12f);
+        capacity.text=inventory.Items.Count+" / "+inventory.Capacity+" espacios  ·  Elige un objeto para conocerlo";
         var selected=inventory.SelectedItem;
         portrait.sprite=selected!=null?ItemIcon(selected):null;portrait.enabled=portrait.sprite!=null;
         itemName.text=selected!=null?selected.DisplayName+"  ×"+selected.Amount:"Selecciona un objeto";
@@ -132,7 +154,7 @@ public sealed class XunjuuInventoryUI : MonoBehaviour
         if(index>=slotViews.Count)
         {
             var view=new SlotView();
-            view.root=Surface(cells,"Casilla_"+index,new Vector2(136,132),Vector2.zero,XunjuuModalStyle.Inset);
+            view.root=Surface(cells,"Casilla_"+index,new Vector2(136,132),Vector2.zero,new Color(.28f,.20f,.14f));
             view.root.GetComponent<XunjuuRoundedImage>().CornerRadius=12;
             view.button=view.root.AddComponent<Button>();view.button.targetGraphic=view.root.GetComponent<Image>();view.root.GetComponent<Image>().raycastTarget=true;
             view.button.onClick.AddListener(()=>{if(view.itemIndex>=0)inventory.SelectIndex(view.itemIndex);});view.root.AddComponent<XunjuuButtonMotion>();
@@ -149,7 +171,7 @@ public sealed class XunjuuInventoryUI : MonoBehaviour
         var item=slotViews[index];item.root.SetActive(true);item.button.interactable=occupied;item.itemIndex=occupied?visibleItems[index]:-1;
         var slot=occupied?inventory.Items[item.itemIndex]:null;bool selected=occupied&&item.itemIndex==inventory.SelectedIndex;
         Color accent=slot==null?XunjuuModalStyle.Quiet:slot.Kind==XunjuuItemCatalog.ItemKind.MemoryFlower?new Color(.89f,.65f,.33f):slot.Kind==XunjuuItemCatalog.ItemKind.Preparation?new Color(.49f,.74f,.86f):new Color(.41f,.75f,.55f);
-        item.root.GetComponent<Image>().color=occupied?Color.Lerp(XunjuuModalStyle.Inset,accent,selected ? .24f : .08f):new Color(.055f,.105f,.105f);
+        item.root.GetComponent<Image>().color=occupied?Color.Lerp(new Color(.28f,.20f,.14f),accent,selected ? .26f : .06f):new Color(.23f,.16f,.11f);
         item.outline.enabled=selected;item.outline.effectColor=accent;item.icon.sprite=slot!=null?ItemIcon(slot):null;item.icon.enabled=occupied&&item.icon.sprite!=null;
         item.fallback.enabled=occupied&&item.icon.sprite==null;item.category.text=slot==null?"":slot.Kind==XunjuuItemCatalog.ItemKind.MemoryFlower?"MEMORIA":slot.Kind==XunjuuItemCatalog.ItemKind.MedicinalIngredient?"PLANTA":slot.Kind==XunjuuItemCatalog.ItemKind.Preparation?"SALUD":"RECURSO";
         item.category.color=accent;item.quantityPlate.gameObject.SetActive(occupied);item.quantity.text=slot!=null?"×"+slot.Amount:"";item.title.text=slot?.DisplayName??"";

@@ -9,8 +9,26 @@ public sealed class XunjuuMeadowDressing : MonoBehaviour
 {
     private const float Cell = 20f;
     private const int Radius = 4;
+    private const int CacheCapacity = 160;
+    private const double BuildBudgetMilliseconds = 1.25;
+    private sealed class CachedPatch
+    {
+        public GameObject root;
+        public LinkedListNode<Vector2Int> age;
+    }
     private readonly Dictionary<Vector2Int,GameObject> chunks=new Dictionary<Vector2Int,GameObject>();
-    private readonly HashSet<Vector2Int> detailedChunks=new HashSet<Vector2Int>();
+    private readonly Dictionary<Vector2Int,CachedPatch> patchCache=new Dictionary<Vector2Int,CachedPatch>();
+    private readonly LinkedList<Vector2Int> cacheAge=new LinkedList<Vector2Int>();
+    private readonly List<Vector2Int> expiredChunks=new List<Vector2Int>(121);
+    private static readonly int[] GroundCover = { 0, 3, 6 };
+    private static readonly string[] GroundProps = { "Tronco_Caido", "Tocon_Raices", "Arbusto", "Arbusto" };
+    private readonly WaitForSecondsRealtime streamWait = new WaitForSecondsRealtime(.05f);
+    private GameObject pendingPatch;
+    public bool StreamingReady { get; private set; }
+    public int CachedPatchCount => patchCache.Count;
+    public int BuiltPatchCount { get; private set; }
+    public int CacheHitCount { get; private set; }
+    public int EvictedPatchCount { get; private set; }
     private readonly List<Bounds> buildings=new List<Bounds>();
     private Transform player;
     private Terrain[] terrains;
@@ -48,30 +66,62 @@ public sealed class XunjuuMeadowDressing : MonoBehaviour
         BuildDistantGroves();
         foreach(var label in FindObjectsByType<XunjuuWorldLabel>(FindObjectsSortMode.None))
             if(label.DisplayName=="Protagonista" || label.DisplayName.StartsWith("BOSQUE "))label.Configure(label.DisplayName,false);
+        Vector2Int previousCenter = default;
+        bool haveCenter = false;
         while(player!=null)
         {
+            if (StreamingReady && Time.timeScale <= 0f) { yield return streamWait; continue; }
             Vector2Int center=CellAt(player.position);
-            for(int ring=0;ring<=Radius;ring++)
-                for(int x=-ring;x<=ring;x++)for(int z=-ring;z<=ring;z++)
+            if (haveCenter && center == previousCenter) { yield return streamWait; continue; }
+            RetireDistantPatches(center);
+            bool moved = false;
+            for(int ring=0;ring<=Radius && !moved;ring++)
+                for(int x=-ring;x<=ring && !moved;x++)for(int z=-ring;z<=ring;z++)
                 {
                     if(Mathf.Max(Mathf.Abs(x),Mathf.Abs(z))!=ring)continue;
+                    if (CellAt(player.position) != center) { moved = true; break; }
                     var key=center+new Vector2Int(x,z);
-                    if(chunks.ContainsKey(key))
+                    if(chunks.ContainsKey(key)) continue;
+                    if (patchCache.TryGetValue(key, out CachedPatch cached) && cached.root != null)
                     {
-                        if(ring>4||detailedChunks.Contains(key))continue;
-                        ReleasePatch(chunks[key]);chunks.Remove(key);
+                        cached.root.SetActive(true);
+                        chunks[key] = cached.root;
+                        cacheAge.Remove(cached.age); cacheAge.AddLast(cached.age);
+                        CacheHitCount++;
                     }
-                    BuildPatch(key);
+                    else yield return BuildPatch(key);
                     yield return null;
                 }
-            var expired=new List<Vector2Int>();
-            foreach(var entry in chunks)
-                if(Mathf.Max(Mathf.Abs(entry.Key.x-center.x),Mathf.Abs(entry.Key.y-center.y))>Radius+1)expired.Add(entry.Key);
-            foreach(var key in expired)
+            if (!moved) { previousCenter = center; haveCenter = true; StreamingReady = true; }
+            TrimCache();
+            yield return streamWait;
+        }
+    }
+    private void RetireDistantPatches(Vector2Int center)
+    {
+        expiredChunks.Clear();
+        foreach (var entry in chunks)
+            if (Mathf.Max(Mathf.Abs(entry.Key.x-center.x),Mathf.Abs(entry.Key.y-center.y)) > Radius+1)
+                expiredChunks.Add(entry.Key);
+        foreach (var key in expiredChunks)
+        {
+            if (chunks[key] != null) chunks[key].SetActive(false);
+            chunks.Remove(key);
+        }
+    }
+    private void TrimCache()
+    {
+        var node = cacheAge.First;
+        while (patchCache.Count > CacheCapacity && node != null)
+        {
+            var next = node.Next;
+            if (!chunks.ContainsKey(node.Value))
             {
-                ReleasePatch(chunks[key]);chunks.Remove(key);detailedChunks.Remove(key);
+                ReleasePatch(patchCache[node.Value].root);
+                patchCache.Remove(node.Value); cacheAge.Remove(node);
+                EvictedPatchCount++;
             }
-            yield return new WaitForSeconds(.5f);
+            node = next;
         }
     }
     private void LateUpdate()
@@ -269,18 +319,27 @@ public sealed class XunjuuMeadowDressing : MonoBehaviour
     private void ReleasePatch(GameObject patch)
     {
         if(patch==null)return;
-        foreach(var filter in patch.GetComponentsInChildren<MeshFilter>())if(filter.sharedMesh!=null)Destroy(filter.sharedMesh);
+        // Only these two meshes belong to the chunk. Child logs, stumps and
+        // shrubs use XunjuuArtMeshes' shared cache and must never be destroyed here.
+        var own = patch.GetComponent<MeshFilter>();
+        if (own != null && own.sharedMesh != null) Destroy(own.sharedMesh);
+        var road = patch.transform.Find("Camino_Texturizado");
+        var roadFilter = road != null ? road.GetComponent<MeshFilter>() : null;
+        if (roadFilter != null && roadFilter.sharedMesh != null) Destroy(roadFilter.sharedMesh);
         Destroy(patch);
     }
-    private void BuildPatch(Vector2Int key)
+    private IEnumerator BuildPatch(Vector2Int key)
     {
+        var slice = System.Diagnostics.Stopwatch.StartNew();
         int seed=unchecked(key.x*73856093 ^ key.y*19349663 ^ 60908);
         var b=new XunjuuArtMeshes.Builder(seed);
         var road=new XunjuuArtMeshes.Builder(seed);
         var go=new GameObject("Pradera_"+key.x+"_"+key.y,typeof(MeshFilter),typeof(MeshRenderer));
-        go.transform.SetParent(transform,false);chunks[key]=go;
+        go.SetActive(false); go.transform.SetParent(transform,false); pendingPatch=go;
         for(int segment=0;segment<40;segment++)
         {
+            while (StreamingReady && Time.timeScale <= 0f) { yield return streamWait; slice.Restart(); }
+            if (slice.Elapsed.TotalMilliseconds >= BuildBudgetMilliseconds) { yield return null; slice.Restart(); }
             float z=key.y*Cell+segment*.5f;
             if(Mathf.Abs(z-origin.z)<XunjuuSettlementPlan.VillagePathExtent)continue;
             float x=XunjuuSettlementPlan.MainPathAt(z).x;
@@ -318,7 +377,6 @@ public sealed class XunjuuMeadowDressing : MonoBehaviour
         // All positions baked into one chunk mesh; dozens of plants cost one draw call.
         Vector2Int playerCell=CellAt(player.position);
         int ring=Mathf.Max(Mathf.Abs(key.x-playerCell.x),Mathf.Abs(key.y-playerCell.y));
-        if(ring<=4)detailedChunks.Add(key);
         for(int cluster=0;cluster<(ring<=4?18:8);cluster++)
         {
             Vector3 center=new Vector3((key.x+b.Range(.05f,.95f))*Cell,0,(key.y+b.Range(.05f,.95f))*Cell);
@@ -326,6 +384,8 @@ public sealed class XunjuuMeadowDressing : MonoBehaviour
             center.y=y;
             for(int tuft=0;tuft<9;tuft++)
             {
+                while (StreamingReady && Time.timeScale <= 0f) { yield return streamWait; slice.Restart(); }
+                if (slice.Elapsed.TotalMilliseconds >= BuildBudgetMilliseconds) { yield return null; slice.Restart(); }
                 Vector3 p=center+new Vector3(b.Range(-2.5f,2.5f),0,b.Range(-2.5f,2.5f));
                 if(!Ground(p,out float ground)||XunjuuSettlementPlan.Reserved(p,.6f))continue;p.y=ground+.015f;
                 XunjuuArtMeshes.Grass(b,p,b.Range(.8f,1.65f));
@@ -340,36 +400,63 @@ public sealed class XunjuuMeadowDressing : MonoBehaviour
                 var sr=plant.GetComponent<SpriteRenderer>();
                 // Cobertura generica de bosque templado; no adjudicar especies
                 // locales a flores o bayas cuya identidad no esta documentada.
-                int[] cover={0,3,6};int variant=cover[Mathf.Min(2,(int)b.Range(0,3))];sr.sprite=floraVariants!=null&&floraVariants[variant]!=null?floraVariants[variant]:flower;
+                int variant=GroundCover[Mathf.Min(2,(int)b.Range(0,3))];sr.sprite=floraVariants!=null&&floraVariants[variant]!=null?floraVariants[variant]:flower;
                 sr.color=Color.white;
                 float height=variant==0||variant==1||variant==7?b.Range(.9f,1.45f):b.Range(.45f,.85f);
                 float factor=height/Mathf.Max(.01f,sr.sprite.bounds.size.y);plant.transform.localScale=Vector3.one*factor;
             }
         }
+        bool hasSolid = false;
+        var solidBounds = new List<Bounds>(3);
         if(ring<=4)
         for(int prop=0;prop<3;prop++)
         {
+            while (StreamingReady && Time.timeScale <= 0f) { yield return streamWait; slice.Restart(); }
+            if (slice.Elapsed.TotalMilliseconds >= BuildBudgetMilliseconds) { yield return null; slice.Restart(); }
             Vector3 point=new Vector3((key.x+b.Range(.12f,.88f))*Cell,0,(key.y+b.Range(.12f,.88f))*Cell);
             if(!Ground(point,out float ground)||XunjuuSettlementPlan.Reserved(point,2f))continue;
-            string[] types={"Tronco_Caido","Tocon_Raices","Arbusto","Arbusto"};
-            string model=types[Mathf.Min(3,(int)b.Range(0,4))];
+            string model=GroundProps[Mathf.Min(3,(int)b.Range(0,4))];
             Quaternion rotation=Quaternion.Euler(0,b.Range(0,360),0);
             float scale=b.Range(.75f,1.25f);
             point.y=ground;
             bool solid=model=="Tronco_Caido"||model=="Tocon_Raices";
             if(solid && !FitWoodToGround(model,ref point,ref rotation,scale))continue;
+            if (solid)
+            {
+                Bounds local = XunjuuArtMeshes.Get(model).bounds;
+                Bounds occupied = new Bounds(point + rotation * (local.center * scale), Vector3.zero);
+                for (int corner = 0; corner < 8; corner++)
+                {
+                    var sign = new Vector3((corner & 1) == 0 ? -1 : 1, (corner & 2) == 0 ? -1 : 1, (corner & 4) == 0 ? -1 : 1);
+                    occupied.Encapsulate(point + rotation * ((local.center + Vector3.Scale(local.extents, sign)) * scale));
+                }
+                bool overlaps = false;
+                foreach (Bounds previous in solidBounds) if (previous.Intersects(occupied)) { overlaps = true; break; }
+                if (overlaps) continue;
+                solidBounds.Add(occupied); hasSolid = true;
+            }
             var detail=XunjuuArtMeshes.Create(model,go.transform);
             detail.transform.SetPositionAndRotation(point,rotation);detail.transform.localScale=Vector3.one*scale;
             detail.GetComponent<Renderer>().shadowCastingMode=solid?ShadowCastingMode.On:ShadowCastingMode.Off;
-            if(solid)Physics.SyncTransforms();
         }
+        yield return null;
+        while (StreamingReady && Time.timeScale <= 0f) yield return streamWait;
         var mesh=b.Build(go.name);go.GetComponent<MeshFilter>().sharedMesh=mesh;
         var renderer=go.GetComponent<MeshRenderer>();renderer.sharedMaterial=XunjuuArtMeshes.Material;
         renderer.shadowCastingMode=ShadowCastingMode.Off;renderer.receiveShadows=true;
+        yield return null;
+        while (StreamingReady && Time.timeScale <= 0f) yield return streamWait;
         var roadObject=new GameObject("Camino_Texturizado",typeof(MeshFilter),typeof(MeshRenderer));roadObject.transform.SetParent(go.transform,false);
         roadObject.GetComponent<MeshFilter>().sharedMesh=road.Build("Tierra_"+key);
         roadObject.GetComponent<MeshRenderer>().sharedMaterial=GetPathMaterial();
         roadObject.GetComponent<MeshRenderer>().shadowCastingMode=ShadowCastingMode.Off;
+        if (patchCache.TryGetValue(key, out CachedPatch old))
+        { cacheAge.Remove(old.age); ReleasePatch(old.root); }
+        var cached = new CachedPatch { root = go, age = cacheAge.AddLast(key) };
+        patchCache[key] = cached; chunks[key] = go;
+        go.SetActive(true); pendingPatch=null; BuiltPatchCount++;
+        if (hasSolid) Physics.SyncTransforms();
+        TrimCache();
     }
     private bool FitWoodToGround(string model,ref Vector3 point,ref Quaternion rotation,float scale)
     {
@@ -440,7 +527,9 @@ public sealed class XunjuuMeadowDressing : MonoBehaviour
     }
     private void OnDestroy()
     {
-        foreach(var entry in chunks)ReleasePatch(entry.Value);
+        foreach(var entry in patchCache)ReleasePatch(entry.Value.root);
+        if (pendingPatch != null) ReleasePatch(pendingPatch);
+        chunks.Clear(); patchCache.Clear(); cacheAge.Clear();
         foreach(var mesh in accessMeshes)if(mesh!=null)Destroy(mesh);
         if(sky!=null)Destroy(sky);
         if(pathMaterial!=null)Destroy(pathMaterial);

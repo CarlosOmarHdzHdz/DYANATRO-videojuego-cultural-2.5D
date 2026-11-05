@@ -7,14 +7,15 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public sealed class XunjuuCropField : MonoBehaviour
 {
+    public const float DefaultRowSpacing=1.4f, DefaultCropSpacing=1.35f;
     [Header("Xunjuú v0.1 - Milpa")]
     [SerializeField] private string fieldDisplayName = "Milpa de maíz";
     [SerializeField] private GameObject cropPrefab;
     [SerializeField] private Terrain terrain;
     [SerializeField, Min(1)] private int rows = 4;
     [SerializeField, Min(1)] private int cropsPerRow = 9;
-    [SerializeField, Min(0.25f)] private float rowSpacing = 1.35f;
-    [SerializeField, Min(0.25f)] private float cropSpacing = 1.2f;
+    [SerializeField, Min(0.25f)] private float rowSpacing = DefaultRowSpacing;
+    [SerializeField, Min(0.25f)] private float cropSpacing = DefaultCropSpacing;
 
     public GameObject CropPrefab => cropPrefab;
 
@@ -24,6 +25,7 @@ public sealed class XunjuuCropField : MonoBehaviour
         fieldDisplayName = string.IsNullOrWhiteSpace(displayName) ? "Milpa" : displayName;
         rows = Mathf.Max(1, rowCount);
         cropsPerRow = Mathf.Max(1, columnCount);
+        rowSpacing=DefaultRowSpacing;cropSpacing=DefaultCropSpacing;
 
         XunjuuWorldLabel label = GetComponent<XunjuuWorldLabel>();
         if (label == null)
@@ -50,9 +52,9 @@ public sealed class XunjuuCropField : MonoBehaviour
             for (int column = 0; column < cropsPerRow; column++)
             {
                 Vector3 local = new Vector3(
-                    (column - (cropsPerRow - 1) * 0.5f) * cropSpacing,
+                    (row - (rows - 1) * 0.5f) * rowSpacing,
                     0f,
-                    (row - (rows - 1) * 0.5f) * rowSpacing);
+                    (column - (cropsPerRow - 1) * 0.5f) * cropSpacing);
                 Vector3 world = transform.TransformPoint(local);
                 if (terrain != null)
                     world.y = terrain.SampleHeight(world) + terrain.transform.position.y;

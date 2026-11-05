@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -25,6 +25,8 @@ public class DyanatroGameDirector : MonoBehaviour
     private static readonly Color MenuCream = new Color(0.96f, 0.92f, 0.80f, 1f);
 
     public bool IsInPrologue => inPrologue;
+    public bool IsEpilogueVisible=>inPrologue&&illustratedPrologue!=null&&illustratedPrologue.IsEpilogue;
+    private bool endingScheduled;
     public bool IsGameplayHudVisible => gameStarted && !inPrologue && !IsIntroVideoVisible && !deathScreenShown
         && !isPaused && (ludotecaBrowser == null || !ludotecaBrowser.IsOpen);
     public bool IsIntroVideoVisible => introVideoPanel != null && introVideoPanel.activeInHierarchy;
@@ -143,6 +145,9 @@ public class DyanatroGameDirector : MonoBehaviour
     private GameObject pauseControlsPanel;
     private GameObject deathPanel;
     private GameObject prologuePanel;
+    private XunjuuIllustratedPrologue illustratedPrologue;
+    private bool worldReady;
+    public bool IsWorldReady=>worldReady;
     private GameObject introVideoPanel;
     private GameObject introLoadingPanel;
     private GameObject hudRoot;
@@ -165,17 +170,13 @@ public class DyanatroGameDirector : MonoBehaviour
     private Sprite runtimeGroundBushSprite;
     private Sprite runtimeGroundFlowerSprite;
     private Sprite runtimeGroundStoneSprite;
-    private Sprite runtimeGuideArrowSprite;
     private Material runtimeFurrowMaterial;
     private Text objectiveText;
-    private RectTransform guideArrowRect;
     private GameObject collectibleGuideRoot;
-    private Image guideArrowImage;
-    private Text guideDistanceText;
     private Transform cachedGuideTarget;
-    private string cachedGuideLabel,lastGuideLabel;
+    private string cachedGuideLabel;
+    private XunjuuObjectiveGuide objectiveGuide;
     private float nextGuideTargetUpdate;
-    private int lastGuideDistance=int.MinValue;
     public int GuideTargetSearchCount { get; private set; }
     private Text protagonistNameText;
     private Text missionFeedbackText;
@@ -311,6 +312,7 @@ public class DyanatroGameDirector : MonoBehaviour
         AttachDepthSorters();
         StartCoroutine(AttachDepthSortersDelayed());
         XunjuuSceneTransition.SetStartupStage(1f, "El recorrido está listo");
+        worldReady=true;
         if(restartIntoGame)
         {
             restartIntoGame = false;
@@ -446,10 +448,10 @@ public class DyanatroGameDirector : MonoBehaviour
 
         BuildDeathInterface();
 
-        prologuePanel = CreateFullPanel("Prologo", new Color(0f, 0f, 0f, 0.48f));
-        Text prologueTitle = CreateLabel(prologuePanel.transform, "EL INICIO DEL RECORRIDO", 40, new Vector2(0f, 330f), new Vector2(1150f, 74f), XunjuuInterfaceTheme.Gold);
-        prologueTitle.fontStyle=FontStyle.Bold;
-        prologueSkipButton = CreateButton(prologuePanel.transform, "Saltar prologo", new Vector2(690f, 455f), SkipPrologue);
+        prologuePanel = CreateFullPanel("Prologo", new Color(.01f,.025f,.02f,1f));
+        illustratedPrologue=prologuePanel.AddComponent<XunjuuIllustratedPrologue>();
+        illustratedPrologue.Initialize(SkipPrologue);
+        prologueSkipButton=illustratedPrologue.SkipButton;
 
         introVideoPanel = CreateFullPanel("IntroVideoPrologo", Color.black);
         GameObject introImageObject = new GameObject("IntroVideoImage");
@@ -509,32 +511,8 @@ public class DyanatroGameDirector : MonoBehaviour
 
     void BuildCollectibleGuide(Transform parent)
     {
-        // A fixed bottom-edge compass cannot drift onto the character's face.
-        collectibleGuideRoot = new GameObject("Guia_Objetivo", typeof(RectTransform), typeof(Image));
-        collectibleGuideRoot.transform.SetParent(parent, false);
-        RectTransform guideRect = collectibleGuideRoot.GetComponent<RectTransform>();
-        guideRect.anchorMin = guideRect.anchorMax = new Vector2(.5f, 0f);
-        guideRect.pivot = new Vector2(.5f, 0f);
-        guideRect.anchoredPosition = new Vector2(0f, 24f);
-        guideRect.sizeDelta = new Vector2(460f, 54f);
-        Image background = collectibleGuideRoot.GetComponent<Image>();
-        background.color = new Color(.07f, .12f, .10f, .82f);
-        background.raycastTarget = false;
-        GameObject guideObject = new GameObject("Direccion_Objetivo");
-        guideObject.transform.SetParent(collectibleGuideRoot.transform, false);
-        guideArrowRect = guideObject.AddComponent<RectTransform>();
-        guideArrowRect.anchorMin = new Vector2(0.5f, 0.5f);
-        guideArrowRect.anchorMax = new Vector2(0.5f, 0.5f);
-        guideArrowRect.anchoredPosition = new Vector2(-204f, 0f);
-        guideArrowRect.sizeDelta = new Vector2(28f, 28f);
-        guideArrowImage = guideObject.AddComponent<Image>();
-        guideArrowImage.sprite = GetGuideArrowSprite();
-        guideArrowImage.color = new Color(.90f, .77f, .46f, 1f);
-        guideArrowImage.raycastTarget = false;
-        guideDistanceText = CreateLabel(collectibleGuideRoot.transform, string.Empty, 21,
-            new Vector2(22f, 0f), new Vector2(388f, 44f), new Color(.95f, .93f, .84f));
-        guideDistanceText.alignment = TextAnchor.MiddleLeft;
-        guideDistanceText.horizontalOverflow = HorizontalWrapMode.Overflow;
+        objectiveGuide=XunjuuObjectiveGuide.Create(parent);
+        collectibleGuideRoot=objectiveGuide.gameObject;
         SetCollectibleGuideVisible(false);
     }
 
@@ -567,7 +545,7 @@ public class DyanatroGameDirector : MonoBehaviour
         if (nearest != null)
         {
             cachedGuideTarget = nearest.transform;
-            cachedGuideLabel = "Siguiente flor-palabra";
+            cachedGuideLabel = "Flor de memoria";
         }
         else if (levelTwoMission != null)
         {
@@ -577,7 +555,7 @@ public class DyanatroGameDirector : MonoBehaviour
         var herbalMission=GetComponent<XunjuuHerbalLearningMission>();
         if(herbalMission!=null&&herbalMission.GuideTarget!=null)
         {
-            cachedGuideTarget=herbalMission.GuideTarget;cachedGuideLabel="Huerto · aprender y recolectar";
+            cachedGuideTarget=herbalMission.GuideTarget;cachedGuideLabel="Huerto de plantas";
         }
         }
 
@@ -603,15 +581,7 @@ public class DyanatroGameDirector : MonoBehaviour
             guideDirection = Vector2.up;
         guideDirection.Normalize();
 
-        if (guideArrowRect != null)
-        {
-            float angle = Mathf.Atan2(guideDirection.y, guideDirection.x) * Mathf.Rad2Deg - 90f;
-            guideArrowRect.localRotation = Quaternion.Euler(0f, 0f, angle);
-        }
-
-        int meters=Mathf.RoundToInt(distance);
-        if (guideDistanceText != null && (meters!=lastGuideDistance || cachedGuideLabel!=lastGuideLabel))
-        {lastGuideDistance=meters;lastGuideLabel=cachedGuideLabel;guideDistanceText.text=$"{cachedGuideLabel}: {meters} m";}
+        objectiveGuide?.Present(cachedGuideLabel,distance,guideDirection);
     }
 
     MazahuaWordCollectible FindNearestWordCollectible()
@@ -639,34 +609,6 @@ public class DyanatroGameDirector : MonoBehaviour
     void SetCollectibleGuideVisible(bool visible)
     {
         if (collectibleGuideRoot != null && collectibleGuideRoot.activeSelf!=visible) collectibleGuideRoot.SetActive(visible);
-        if (guideArrowImage != null)
-            guideArrowImage.enabled = visible;
-        if (guideDistanceText != null)
-            guideDistanceText.enabled = visible;
-    }
-
-    Sprite GetGuideArrowSprite()
-    {
-        if (runtimeGuideArrowSprite != null)
-            return runtimeGuideArrowSprite;
-
-        Texture2D texture = new Texture2D(32, 32, TextureFormat.RGBA32, false);
-        texture.filterMode = FilterMode.Point;
-        for (int y = 0; y < texture.height; y++)
-        {
-            for (int x = 0; x < texture.width; x++)
-            {
-                // Open pixel chevron: no solid shaft, oversized fill or outline.
-                int tipDistance = Mathf.Abs(2 * x - 31);
-                bool chevron = y >= 9 && y <= 27 && Mathf.Abs(2 * y + tipDistance - 54) <= 4;
-                texture.SetPixel(x, y, chevron ? Color.white : Color.clear);
-            }
-        }
-
-        texture.Apply(false, false);
-        runtimeGuideArrowSprite = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height), new Vector2(0.5f, 0.5f), 32f);
-        runtimeGuideArrowSprite.name = "Flecha_Guia_Coleccionables";
-        return runtimeGuideArrowSprite;
     }
 
     void BuildMainMenuInterface()
@@ -1482,11 +1424,13 @@ public class DyanatroGameDirector : MonoBehaviour
 
     void BeginGame()
     {
+        // Queue an early click until Start has finished preparing the world.
+        // Otherwise PrepareInitialGameState could hide an already-running story.
+        if(!worldReady){restartIntoGame=true;return;}
         if (inPrologue||gameStarted) return;
         if(ludotecaBrowser!=null&&ludotecaBrowser.IsOpen)ludotecaBrowser.Close();
         if(IsSettingsOpen)presentationSettings.Close();
         if(EventSystem.current!=null)EventSystem.current.SetSelectedGameObject(null);
-        XunjuuSceneTransition.ShowIntro(SkipIntroVideo);
         skipPrologueRequested = false;
         skipIntroRequested = false;
         mainMenuPanel.SetActive(false);
@@ -1545,7 +1489,7 @@ public class DyanatroGameDirector : MonoBehaviour
         gameStarted = true;
         Time.timeScale = 1f;
         SetPlayerControl(false);
-        yield return StartCoroutine(PlayIntroVideo());
+        XunjuuSceneTransition.Dismiss();
         yield return StartCoroutine(PrologueTimeline());
     }
 
@@ -1654,46 +1598,8 @@ public class DyanatroGameDirector : MonoBehaviour
             prologueSkipButton.transform.SetAsLastSibling();
         }
 
-        Text chapterTitle = CreateLabel(prologuePanel.transform, string.Empty, 42, new Vector2(0f, 118f), new Vector2(1450f, 86f), new Color(1f, 0.78f, 0.24f));
-        ApplyPixelArcadeStyle(chapterTitle, new Color(1f, 0.78f, 0.24f), 3f);
-
-        Text spanishBody = CreateLabel(prologuePanel.transform, string.Empty, 30, new Vector2(0f, -82f), new Vector2(1540f, 185f), Color.white);
-        spanishBody.fontStyle = FontStyle.Bold;
-        ApplyReadableTextStyle(spanishBody, new Color(1f, 1f, 1f), 2.5f);
-
-        Text mazahuaBody = CreateLabel(prologuePanel.transform, string.Empty, 25, new Vector2(0f, -286f), new Vector2(1540f, 165f), new Color(1f, 0.9f, 0.48f));
-        mazahuaBody.fontStyle = FontStyle.Bold;
-        ApplyReadableTextStyle(mazahuaBody, new Color(1f, 0.9f, 0.48f), 2.2f);
-
-        // Relato jugable: no presenta la ficción como una tradición histórica.
-        string[,] beats=new string[,]
-        {
-            {"DYANATR’O · MEMORIA Y TERRITORIO","En los caminos de la comunidad se van perdiendo palabras y recuerdos. DYANATR’O inicia un viaje para reunirlos, mientras unas sombras desorientan a los animales y alteran la milpa.","Ficción inspirada en el territorio. Las sombras no son seres atribuidos a la tradición mazahua."},
-            {"LAS FLORES QUE GUARDAN PALABRAS","Practica primero en el claro. Después reúne cinco flores de memoria: cada una guarda una palabra que podrás conservar en tu morral.","Las flores de memoria son objetos fantásticos inspirados en motivos textiles, no especies medicinales."},
-            {"RECONOCER ANTES DE ACTUAR","Registra seis animales sin hacerles daño. Sus fichas en la ludoteca te ayudarán a reconocer la vida del territorio; solo después comenzará la misión del huerto.","Capturar significa registrar dentro de la ficción del juego; no promueve capturar fauna real."},
-            {"EL SABER TAMBIÉN CUIDA","En el huerto cultivado, distingue la manzanilla de la hierbabuena. Consulta sus fichas y prepara una infusión antes de enfrentar las sombras. Guárdala si tu salud está completa.","La receta y la recuperación de vida son mecánicas ficticias, no indicaciones médicas."},
-            {"VOLVER PARA COMPARTIR","Superar las sombras abre el camino de regreso. Las palabras, los animales y las plantas reunidos en la ludoteca serán tu memoria del viaje: no basta encontrarlos, hay que seguir aprendiendo.","El vocabulario y los contenidos culturales requieren revisión comunitaria; esta aventura no sustituye la transmisión de la lengua."}
-        };
-        for (int i = 0; i < beats.GetLength(0); i++)
-        {
-            chapterTitle.text = beats[i, 0];
-            spanishBody.text = beats[i, 1];
-            mazahuaBody.text = beats[i, 2];
-            StartCoroutine(MoveCameraToPrologueView(i, prologueCameraMoveDuration));
-            float elapsed = 0f;
-            while (elapsed < prologueBeatDuration && !skipPrologueRequested)
-            {
-                elapsed += Time.unscaledDeltaTime;
-                yield return null;
-            }
-
-            if (skipPrologueRequested)
-                break;
-        }
-
-        Destroy(chapterTitle.gameObject);
-        Destroy(spanishBody.gameObject);
-        Destroy(mazahuaBody.gameObject);
+        // Native illustrated story: no downloaded video or external service is required.
+        yield return illustratedPrologue.Play(()=>skipPrologueRequested,prologueBeatDuration);
         FinishPrologue();
     }
 
@@ -1767,7 +1673,7 @@ public class DyanatroGameDirector : MonoBehaviour
             objectiveText.gameObject.SetActive(false);
         }
 
-        XunjuuMissionNotice.For(this).Show("flores-completas","Jñaa","Cinco flores de memoria, cinco palabras.\nAcércate a la fauna sin atacarla y registra seis especies.");
+        XunjuuMissionNotice.For(this).Show("flores-completas","Jñaa",XunjuuNarrative.FlowersComplete);
 
         if (levelTwoMission != null)
             levelTwoMission.StartMission();
@@ -2366,14 +2272,37 @@ public class DyanatroGameDirector : MonoBehaviour
 
     void HandleLevelCompletedForLudoteca()
     {
-        if (openLudotecaAfterLevelCompletion)
-            StartCoroutine(OpenLudotecaAfterDelay());
+        if(endingScheduled)return;
+        endingScheduled=true;StartCoroutine(OpenLudotecaAfterDelay());
     }
 
     IEnumerator OpenLudotecaAfterDelay()
     {
-        yield return new WaitForSecondsRealtime(ludotecaCompletionDelay);
-        OpenLudoteca();
+        // Let the final notice finish, and respect any menu the player opened.
+        float elapsed=0;
+        while(elapsed<ludotecaCompletionDelay)
+        {
+            if(deathScreenShown||player==null||player.IsDead())yield break;
+            if(!isPaused&&!IsInventoryOpen&&!IsLudotecaOpen&&!IsSettingsOpen&&Time.timeScale>0)
+                elapsed+=Time.unscaledDeltaTime;
+            yield return null;
+        }
+        while(isPaused||IsInventoryOpen||IsLudotecaOpen||IsSettingsOpen||Time.timeScale<=0)
+        {
+            if(deathScreenShown||player==null||player.IsDead())yield break;
+            yield return null;
+        }
+        if(deathScreenShown||player==null||player.IsDead())yield break;
+        XunjuuMissionNotice.For(this).Clear();
+        inPrologue=true;skipPrologueRequested=false;hudRoot.SetActive(false);SetPlayerControl(false);
+        var body=player.GetComponent<Rigidbody>();if(body!=null&&!body.isKinematic)body.linearVelocity=Vector3.zero;
+        prologuePanel.SetActive(true);prologuePanel.transform.SetAsLastSibling();
+        prologueSkipButton.interactable=true;SynchronizeMusicPlayback();
+        yield return illustratedPrologue.Play(()=>skipPrologueRequested,prologueBeatDuration,true);
+        prologuePanel.SetActive(false);inPrologue=false;skipPrologueRequested=false;
+        hudRoot.SetActive(true);SetPlayerControl(true);
+        if(openLudotecaAfterLevelCompletion)OpenLudoteca();
+        SynchronizeMusicPlayback();
     }
 
     void OnDestroy()
@@ -2381,11 +2310,6 @@ public class DyanatroGameDirector : MonoBehaviour
         XunjuuPresentationPreferences.Changed -= ApplyPresentationPreferences;
         if (levelTwoMission != null)
             levelTwoMission.MissionCompleted -= HandleLevelCompletedForLudoteca;
-        if (runtimeGuideArrowSprite != null)
-        {
-            Destroy(runtimeGuideArrowSprite.texture);
-            Destroy(runtimeGuideArrowSprite);
-        }
     }
 
     private GameObject quitDialog;
@@ -2634,7 +2558,7 @@ public class DyanatroGameDirector : MonoBehaviour
                 continue;
 
             // Reservar el rectángulo completo antes de crear surcos o plantas.
-            float rowSpacing = 1.4f, stalkSpacing = 1.35f;
+            float rowSpacing = XunjuuCropField.DefaultRowSpacing, stalkSpacing = XunjuuCropField.DefaultCropSpacing;
             float furrowLength = (cornStalksPerRow - 1) * stalkSpacing + 2.4f;
             Bounds footprint = new Bounds(fieldCenter, new Vector3((cornRowsPerField - 1) * rowSpacing + 3f, 5f, furrowLength + 2f));
             if (Application.isPlaying && !XunjuuSettlementPlan.CanPlaceField(footprint)) continue;
@@ -3335,80 +3259,6 @@ public class DyanatroGameDirector : MonoBehaviour
         AttachDepthSorters();
     }
 
-    IEnumerator MoveCameraToPrologueView(int beatIndex, float duration)
-    {
-        if (mainCamera == null || playerTransform == null)
-            yield break;
-
-        Vector3 focus = playerTransform.position + Vector3.up * 1.8f;
-        Vector3 offset;
-
-        switch (beatIndex)
-        {
-            case 0:
-                offset = new Vector3(-4f, 8.5f, -15f);
-                focus += Vector3.up * 1.2f;
-                break;
-            case 1:
-                offset = new Vector3(0f, 16f, -30f);
-                focus += new Vector3(0f, 8f, 20f);
-                break;
-            case 2:
-                offset = new Vector3(10f, 12f, -20f);
-                focus += new Vector3(0f, 4f, 10f);
-                break;
-            case 3:
-                offset = new Vector3(-12f, 10f, -18f);
-                focus += new Vector3(0f, 3f, 12f);
-                break;
-            case 4:
-                offset = new Vector3(6f, 9.5f, -16f);
-                focus += new Vector3(0f, 2.5f, 8f);
-                break;
-            case 5:
-                offset = new Vector3(-10f, 11f, -19f);
-                focus += new Vector3(0f, 4f, 11f);
-                break;
-            case 6:
-                offset = new Vector3(12f, 12f, -22f);
-                focus += new Vector3(0f, 5f, 14f);
-                break;
-            case 7:
-                offset = new Vector3(0f, 13f, -24f);
-                focus += new Vector3(0f, 5.5f, 18f);
-                break;
-            case 8:
-                offset = new Vector3(-14f, 12f, -21f);
-                focus += new Vector3(0f, 5f, 13f);
-                break;
-            case 9:
-                offset = new Vector3(5f, 14f, -27f);
-                focus += new Vector3(0f, 6f, 20f);
-                break;
-            default:
-                offset = new Vector3(3f, 8.5f, -14f);
-                focus += Vector3.up * 1.5f;
-                break;
-        }
-
-        Vector3 startPosition = mainCamera.transform.position;
-        Quaternion startRotation = mainCamera.transform.rotation;
-        Vector3 targetPosition = focus + offset;
-        Quaternion targetRotation = Quaternion.LookRotation(focus - targetPosition);
-        float timer = 0f;
-
-        while (timer < duration)
-        {
-            timer += Time.deltaTime;
-            float t = Mathf.SmoothStep(0f, 1f, timer / duration);
-            mainCamera.transform.position = Vector3.Lerp(startPosition, targetPosition, t);
-            mainCamera.transform.rotation = Quaternion.Slerp(startRotation, targetRotation, t);
-            yield return null;
-        }
-
-        mainCamera.transform.position = targetPosition;
-        mainCamera.transform.rotation = targetRotation;
-    }
     void ImproveTerrains()
     {
         Terrain[] terrains = FindObjectsByType<Terrain>(FindObjectsSortMode.None);

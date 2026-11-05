@@ -102,6 +102,8 @@ public static class XunjuuHerbalLearningValidation
             Check(learning.Stage==XunjuuHerbalLearningMission.LearningStage.Gather,"Animals did not unlock learning mission");
             Check(learning.GuideTarget!=null,"Garden guide missing");
             await Task.Delay(300);
+            var captureNotice=UnityEngine.Object.FindObjectsByType<CanvasGroup>(FindObjectsSortMode.None).FirstOrDefault(g=>g.name=="Aviso_Captura");
+            Check(captureNotice==null||captureNotice.alpha==0,"Capture feedback overlaps the central completion notice");
             await CaptureGame(Output+"/recorrido.png");
             await XunjuuSettlementValidation.CaptureCanvas(director.GetComponentsInChildren<Canvas>().First(c=>c.name=="HUD_Aprendizaje_Plantas"),Output+"/mision-huerto.png");
             var plants=UnityEngine.Object.FindObjectsByType<XunjuuMedicinalPlant>(FindObjectsSortMode.None);

@@ -18,6 +18,7 @@ public sealed class XunjuuPlayerHitFeedback : MonoBehaviour
     public int HitCount { get; private set; }
     public float FlashAmount { get; private set; }
     public Vector2 VisualOffset { get; private set; }
+    public float VisualSquash { get; private set; }
     void Awake()
     {
         sprite = GetComponent<SpriteRenderer>(); player = GetComponent<PlayerController>();
@@ -45,14 +46,15 @@ public sealed class XunjuuPlayerHitFeedback : MonoBehaviour
         VisualOffset = new Vector2(Mathf.Sin(t * Mathf.PI * 3) * .035f * motion, .014f * Mathf.Sin(t * Mathf.PI) * motion);
         sprite.GetPropertyBlock(properties);
         properties.SetFloat(FlashId, FlashAmount); properties.SetVector(OffsetId, new Vector4(VisualOffset.x, VisualOffset.y, 0, 0));
-        properties.SetFloat(SquashId, Mathf.Sin(t * Mathf.PI) * .045f * motion);
+        VisualSquash=Mathf.Sin(t*Mathf.PI)*.045f*motion;
+        properties.SetFloat(SquashId, VisualSquash);
         sprite.SetPropertyBlock(properties); applied = true;
     }
     void Clear()
     {
         if (sprite == null || properties == null) return;
         sprite.GetPropertyBlock(properties); properties.SetFloat(FlashId, 0); properties.SetVector(OffsetId, Vector4.zero); properties.SetFloat(SquashId, 0);
-        sprite.SetPropertyBlock(properties); FlashAmount = 0; VisualOffset = Vector2.zero; applied = false;
+        sprite.SetPropertyBlock(properties); FlashAmount = 0; VisualOffset = Vector2.zero; VisualSquash=0; applied = false;
     }
     void OnDisable() { Clear(); elapsed = Duration; }
 }
