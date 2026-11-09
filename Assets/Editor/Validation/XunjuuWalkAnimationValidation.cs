@@ -12,6 +12,7 @@ public static class XunjuuWalkAnimationValidation
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     [InitializeOnLoadMethod]
     static void Subscribe() { EditorApplication.playModeStateChanged += Changed; }
+    [MenuItem("Xunjuu/Validar animacion del protagonista")]
     public static void Run()
     {
         SessionState.SetBool(Key, true);
@@ -41,9 +42,14 @@ public static class XunjuuWalkAnimationValidation
             var motion = player.GetComponent<XunjuuCompleteSpriteAnimator>();
             Check(motion.HasCoherentArtSet, "New coherent unarmed art set not loaded");
             Check(motion.HasReviewedWalk, "Reviewed walk cycle not loaded");
-            string expectedRoot = motion.HasCoherentReactions ? "Sprites/Player/Dyanatro20261105Coherencia/" : "Sprites/Player/Dyanatro20261103Revision/";
-            Check(motion.ReviewedWalkResourcePath == expectedRoot + "WalkCycle", "Revised walk was not selected");
-            Check(motion.ArtResourceRoot == expectedRoot, "Coherent rest/attack skin was not selected");
+            const string expectedRoot = "Sprites/Player/Dyanatro20261105Coherencia/";
+            Check(motion.HasCoherentReactions, "Coherent reaction frames not loaded");
+            Check(motion.ReviewedWalkResourcePath == expectedRoot + "WalkCycle", "Current walk was not selected");
+            Check(motion.ArtResourceRoot == expectedRoot, "Current character skin was not selected");
+            Check(Array.FindAll((Sprite[])typeof(XunjuuCompleteSpriteAnimator).GetField("artWalk", Private).GetValue(motion), s => s != null).Length == 6,
+                "Superseded idle atlas columns were still instantiated");
+            Check(Array.FindAll((Sprite[])typeof(XunjuuCompleteSpriteAnimator).GetField("artActions", Private).GetValue(motion), s => s != null).Length == 15,
+                "Superseded action atlas columns were still instantiated");
             Directory.CreateDirectory("output/motion-skin-review-20261103");
             var referenceWalk = Resources.Load<Texture2D>(motion.ReviewedWalkResourcePath);
             Check(referenceWalk.filterMode == FilterMode.Point && referenceWalk.mipmapCount == 1, "Reference walk import blurs pixels");
@@ -53,18 +59,11 @@ public static class XunjuuWalkAnimationValidation
             Check(gripManifest.grips.Length == 40, "Missing walking palm landmarks");
             foreach (var g in gripManifest.grips)
                 Check(g.y >= 65 && g.y <= 92 && g.x >= 18 && g.x <= 118, "Walking grip selected face or clothing instead of a hand");
-            var approvedFront = Resources.Load<Texture2D>("Sprites/Player/Dyanatro20261103/WalkCycle").GetPixels32();
-            for (int y = 512; y < 640; y++) for (int x = 0; x < 1024; x++)
+            foreach (string name in new[] { "Locomotion", "WalkCycle", "Actions", "Reactions" })
             {
-                int p = y * 1024 + x;
-                if (referencePixels[p].a != 0 || approvedFront[p].a != 0)
-                    Check(referencePixels[p].Equals(approvedFront[p]), "Approved front walk changed");
-            }
-            foreach (string name in new[] { "Locomotion", "Actions", "Armed" })
-            {
-                var revised = Resources.Load<Texture2D>(motion.ArtResourceRoot + name);
-                Check(revised != null && revised.filterMode == FilterMode.Point && revised.mipmapCount == 1, "Revised skin not imported crisply: " + name);
-                foreach (Color32 pixel in revised.GetPixels32()) Check(pixel.a == 0 || pixel.a == 255, "Translucent revised skin " + name);
+                var current = Resources.Load<Texture2D>(motion.ArtResourceRoot + name);
+                Check(current != null && current.filterMode == FilterMode.Point && current.mipmapCount == 1, "Current skin not imported crisply: " + name);
+                foreach (Color32 pixel in current.GetPixels32()) Check(pixel.a == 0 || pixel.a == 255, "Translucent current skin " + name);
             }
             foreach (Color32 pixel in referencePixels) Check(pixel.a == 0 || pixel.a == 255, "Reference walk has translucent pixels");
             for (int row = 0; row < 5; row++)
@@ -83,17 +82,6 @@ public static class XunjuuWalkAnimationValidation
                 }
                 Check(poses.Count == 8, "Repeated reference pose in row " + row);
             }
-            foreach (string atlas in new[] { "Locomotion", "Actions", "Armed", "Jump", "WalkCycle" })
-            {
-                var texture = Resources.Load<Texture2D>("Sprites/Player/Dyanatro20261029/" + atlas);
-                Check(texture != null && texture.filterMode == FilterMode.Point && texture.mipmapCount == 1,
-                    atlas + " must use unfiltered pixels without mipmaps");
-                foreach (Color32 pixel in texture.GetPixels32())
-                    Check(pixel.a == 0 || pixel.a == 255, atlas + " has translucent clothing pixels");
-            }
-            var repairedWalk=Resources.Load<Texture2D>("Sprites/Player/Dyanatro20261029/WalkCycle");
-            foreach(var pixel in new[]{new Vector2Int(56,4*128+51),new Vector2Int(45,2*128+70),new Vector2Int(45,2*128+71)})
-                Check(repairedWalk.GetPixel(pixel.x,repairedWalk.height-1-pixel.y).a>.99f,"Enclosed clothing pinhole still transparent");
             var firstHit=(Vector3)typeof(PlayerController).GetMethod("GetAttackCenter",Private).Invoke(player,new object[]{1f});
             Vector3 initialFacing=PlayerController.CameraRelativeMovement(0,-1,Camera.main.transform.eulerAngles.y);
             Check(Vector3.Dot(firstHit-player.transform.position-Vector3.up*.45f,initialFacing)>.99f,"First attack points away from the initial sprite");
@@ -142,7 +130,7 @@ public static class XunjuuWalkAnimationValidation
             var walkingTexture = renderer.sprite.texture;
             float ppu = renderer.sprite.pixelsPerUnit;
             method.Invoke(motion, null);
-            Check(motion.ArtState == 0 && renderer.sprite.texture != walkingTexture, "Rest failed to leave the walking cycle");
+            Check(motion.ArtState == 0 && renderer.sprite.texture == walkingTexture, "Rest switched character artwork");
             Check(Mathf.Approximately(renderer.sprite.pixelsPerUnit, ppu), "Rest changed character scale");
             var resting = renderer.sprite;
             Time.timeScale = 0;
@@ -151,14 +139,13 @@ public static class XunjuuWalkAnimationValidation
             Check(renderer.sprite == resting, "Pause changed pose");
             Time.timeScale = 1;
             method.Invoke(motion, null);
-            Check(motion.ArtState == 0 && Mathf.Approximately((float)phase.GetValue(motion), 0), "Pause reposition advanced stride");
+            Check(motion.ArtState == 0 && Mathf.Approximately((float)phase.GetValue(motion), motion.ActiveFrame / 8f), "Pause reposition advanced stride");
             for (int i = 0; i < 8; i++)
             {
                 float angle = i * 45f * Mathf.Deg2Rad;
                 Check(XunjuuCompleteSpriteAnimator.DirectionIndex(new Vector2(-Mathf.Sin(angle), -Mathf.Cos(angle))) == i, "Direction mapping failed");
             }
             Directory.CreateDirectory("output/walk-animation-20261029");
-            var capture = typeof(XunjuuPresentationCombatChecks).GetMethod("CapturePlayer", BindingFlags.Static | BindingFlags.NonPublic);
             var facing = typeof(XunjuuCompleteSpriteAnimator).GetField("<FacingIndex>k__BackingField", Private);
             direction.SetValue(player, Vector3.zero);
             var attack = typeof(PlayerController).GetField("isAttacking", Private);
@@ -179,16 +166,17 @@ public static class XunjuuWalkAnimationValidation
                 "Walk restarted between physics ticks");
             body.linearVelocity = Vector3.zero; body.isKinematic = true;
             direction.SetValue(player, Vector3.zero); method.Invoke(motion, null);
-            int[] expectedWalkRows = { 0, 1, 2, 3, 4, 3, 6, 1 };
+            int[] expectedWalkRows = { 0, 1, 2, 3, 4, 3, 2, 1 };
+            int[] expectedIdleFrames = { 4, 2, 2, 2, 0 };
             for (int angle = 0; angle < 8; angle++)
             {
                 facing.SetValue(motion, angle);
                 method.Invoke(motion, null);
-                Check(renderer.sprite.name.EndsWith("_" + (expectedWalkRows[angle] * 8)),
+                Check(renderer.sprite.name.EndsWith("_" + (expectedWalkRows[angle] * 8 + expectedIdleFrames[expectedWalkRows[angle]])),
                     "Unarmed facing selects the wrong authored view: " + angle);
-                Check(renderer.flipX == (angle == 1 || angle == 3),
-                    "Unarmed diagonal points away from movement: " + angle);
-                Check(renderer.sprite.texture == Resources.Load<Texture2D>(motion.ArtResourceRoot + "Locomotion"), "Rest fell back to another skin");
+                Check(renderer.flipX == (angle >= 1 && angle <= 3),
+                    "Unarmed view points away from movement: " + angle);
+                Check(renderer.sprite.texture == Resources.Load<Texture2D>(motion.ArtResourceRoot + "WalkCycle"), "Rest fell back to another skin");
                 await CaptureRendered(player, "output/motion-skin-review-20261103/idle-" + angle + ".png");
                 await CaptureRendered(player, "output/walk-animation-20261029/reposo-" + angle + ".png");
             }
@@ -254,23 +242,63 @@ public static class XunjuuWalkAnimationValidation
                 Check(motion.ArtState == 2 && motion.ActiveFrame == 1, "Jump descent pose failed");
                 jump.SetValue(player, false);
             }
-            // Exercise the authored armed set separately from the empty-hand attack.
+            // Armed poses keep the same body sheets and one separate weapon.
             var sword = typeof(PlayerController).GetField("swordAnimationActive", Private);
             var weaponTick = typeof(OrbitalWeapon).GetMethod("LateUpdate", Private);
+            var weaponAttack = typeof(OrbitalWeapon).GetField("isAttacking", Private);
+            var weaponProgress = typeof(OrbitalWeapon).GetField("directionalAttackProgress", Private);
+            var equippedSprite = blade.sprite;
+            var equippedHeight = equippedSprite.bounds.size.y;
             foreach (int angle in new[] { 0, 1, 2, 3, 4, 5, 6, 7 })
             {
                 facing.SetValue(motion, angle); attack.SetValue(player, true); sword.SetValue(player, true);
+                weaponAttack.SetValue(weapon, true);
                 for (int stage = 0; stage < 3; stage++)
                 {
                     state.SetValue(motion, 3);
                     float sampleTime = stage == 0 ? 0 : stage == 1 ? player.VisualAttackImpactDelay + .01f : player.VisualAttackDuration;
                     clock.SetValue(motion, sampleTime - Time.deltaTime);
-                    method.Invoke(motion, null); weaponTick.Invoke(weapon, null);
-                    Check(motion.UsesBakedWeaponPose && motion.ActiveFrame == 5 + stage, "Armed strike pose failed");
-                    Check(renderer.sprite.texture == Resources.Load<Texture2D>(motion.ArtResourceRoot + "Armed"), "Armed strike fell back to another skin");
-                    Check(!blade.enabled && !fingers.enabled, "Duplicated weapon on armed sprite");
+                    method.Invoke(motion, null);
+                    weaponProgress.SetValue(weapon, stage == 0 ? .1f : stage == 1 ? .5f : .9f);
+                    weaponTick.Invoke(weapon, null);
+                    Check(!motion.UsesBakedWeaponPose && motion.ActiveFrame == stage, "Armed strike changed body frame or weapon mode");
+                    Check(renderer.sprite.texture == Resources.Load<Texture2D>(motion.ArtResourceRoot + "WalkCycle"), "Armed strike changed character design");
+                    Check(Mathf.Approximately(renderer.sprite.pixelsPerUnit, ppu), "Armed strike changed character scale");
+                    Check(blade.enabled && fingers.enabled && blade.sprite == equippedSprite, "Armed strike changed or hid the equipped weapon");
+                    Check(Mathf.Approximately(blade.sprite.bounds.size.y, equippedHeight) && blade.transform.localScale == Vector3.one,
+                        "Equipped weapon shrank during the strike");
+                    Check(Vector3.Distance(blade.transform.position, motion.HandGripWorld) < .0001f, "Armed strike detached the weapon");
                     await CaptureRendered(player, "output/motion-skin-review-20261103/weapon-" + angle + "-" + stage + ".png");
                 }
+                if (angle == 0)
+                {
+                    state.SetValue(motion, 3);
+                    clock.SetValue(motion, player.VisualAttackImpactDelay + .01f - Time.deltaTime);
+                    method.Invoke(motion, null);
+                    var trail = weapon.GetComponentInChildren<LineRenderer>(true);
+                    Check(trail != null, "Armed swing has no blade-tip trail");
+                    // The earlier pose samples used artificial progress jumps.
+                    // A real attack clears its trail before starting a new arc.
+                    typeof(OrbitalWeapon).GetField("swingTrailCount", Private).SetValue(weapon, 0);
+                    trail.positionCount = 0;
+                    Quaternion firstSwingRotation = Quaternion.identity;
+                    foreach (float progress in new[] { .14f, .19f, .24f, .29f, .34f, .39f, .44f, .49f })
+                    {
+                        weaponProgress.SetValue(weapon, progress);
+                        weaponTick.Invoke(weapon, null);
+                        if (progress == .14f) firstSwingRotation = blade.transform.rotation;
+                        await Task.Delay(18);
+                    }
+                    weaponTick.Invoke(weapon, null);
+                    Check(Quaternion.Angle(firstSwingRotation, blade.transform.rotation) > 90f,
+                        "Armed swing does not sweep through a visible arc");
+                    Check(trail.positionCount >= 2, "Blade-tip trail did not follow the swing");
+                    var echo = player.transform.Find("Macuahuitl_Rastro_1").GetComponent<SpriteRenderer>();
+                    Check(echo.enabled && echo.sprite == equippedSprite && echo.color.a < .25f,
+                        "Armed swing lost its short, matching-weapon afterimage");
+                    await CaptureRendered(player, "output/motion-skin-review-20261103/weapon-echo-0.png");
+                }
+                weaponAttack.SetValue(weapon, false);
                 attack.SetValue(player, false); sword.SetValue(player, false);
                 jump.SetValue(player, true); method.Invoke(motion, null); weaponTick.Invoke(weapon, null);
                 if (motion.HasCoherentReactions)
@@ -337,7 +365,14 @@ public static class XunjuuWalkAnimationValidation
                 Vector2 chest = new Vector2(.15f, feetY + XunjuuWorldScale.PlayerLocalHeight * .65f);
                 Vector2 inhaled = (Vector2)breathePoint.Invoke(motion, new object[] { chest });
                 Check(inhaled.y > chest.y + .01f && inhaled.x > chest.x, "Chest does not rise and expand");
-                Check(motion.UsesBakedWeaponPose == armed, "Incorrect armed idle state");
+                if (motion.HasCoherentReactions)
+                {
+                    Check(!motion.UsesBakedWeaponPose && renderer.sprite.texture == Resources.Load<Texture2D>(motion.ArtResourceRoot + "WalkCycle"),
+                        "Equipping changed the idle character design");
+                    if (armed) { weaponTick.Invoke(weapon, null); Check(blade.enabled && blade.sprite == equippedSprite,
+                        "Equipped idle weapon changed size or disappeared"); }
+                }
+                else Check(motion.UsesBakedWeaponPose == armed, "Incorrect legacy armed idle state");
                 Check(player.transform.position == position && player.transform.localScale == scale, "Breathing moved physics body");
                 Time.timeScale = 0; float breath = motion.BreathingAmount; method.Invoke(motion, null);
                 Check(motion.BreathingAmount == breath, "Breathing advanced in pause"); Time.timeScale = 1;
@@ -440,7 +475,7 @@ public static class XunjuuWalkAnimationValidation
             await CaptureRendered(player, "output/walk-animation-20261029/derrota.png");
             dead.SetValue(player, false);
             File.WriteAllText("output/breathing-review-20261103/result.txt", "PASS: new reference atlas selected; 40 distinct poses; eight facings rendered; distance-driven walk; armed grip; unarmed/armed attacks and jump; binary alpha; localized chest/shoulder breathing with grounded feet; shader and hand alignment; fixed physics root; pause and reduced motion; bounded particles; hurt and defeat.\n");
-            File.WriteAllText("output/motion-skin-review-20261103/result.txt", "PASS: approved front pixels unchanged; revised walking/rest/punch/armed atlases active; 40 distinct walking frames; all eight directions; grip follows hands; pause, breathing and jump unchanged; visual transitions captured for all facings.\n");
+            File.WriteAllText("output/motion-skin-review-20261103/result.txt", "PASS: current walking/rest/action/reaction body sheets active; separate macuahuitl keeps one sprite and world scale through idle, walking, jumping and attacks; 40 distinct walking frames; all eight directions; grip follows hands; pause and breathing unchanged; visual transitions captured for all facings when graphics are available.\n");
             Debug.Log("[WALK ANIMATION PASS]"); code = 0;
         }
         catch (Exception ex) { Debug.LogException(ex); }
@@ -459,6 +494,9 @@ public static class XunjuuWalkAnimationValidation
         int frame = Time.frameCount;
         await Task.Delay(60);
         while (Time.frameCount == frame) await Task.Delay(15);
+        // Headless batch mode has no render device; Camera.Render can crash the
+        // editor after repeated captures. Preserve the frame delay for state checks.
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
         typeof(XunjuuPresentationCombatChecks).GetMethod("CapturePlayer", BindingFlags.Static | BindingFlags.NonPublic)
             .Invoke(null, new object[] { player, path });
     }

@@ -47,6 +47,15 @@ public sealed class OrbitalWeapon : MonoBehaviour
     private Material equipmentMaterial;
     private float directionalAttackProgress;
     private MaterialPropertyBlock gripProperties;
+    private readonly SpriteRenderer[] swingEchoes = new SpriteRenderer[2];
+    private readonly Vector3[] echoPositions = new Vector3[2];
+    private readonly Quaternion[] echoRotations = new Quaternion[2];
+    private float echoSampleClock;
+    private int echoSamples;
+    private LineRenderer swingTrail;
+    private Material swingTrailMaterial;
+    private readonly Vector3[] swingTrailPoints = new Vector3[20];
+    private int swingTrailCount;
 
     public bool IsBusy => isAttacking || isOrbiting;
     public bool UsesOriginalPlayerAttackAnimation => useOriginalPlayerAttackAnimation;
@@ -95,7 +104,14 @@ public sealed class OrbitalWeapon : MonoBehaviour
         // The rendered hand is authoritative. Never interpolate the grip through
         // empty space while a four-frame arm changes pose.
         if(!isOrbiting && poseAnimator!=null && poseAnimator.HasDirectionalArt)
+        {
+            // An earlier bare-hand frame can hide the renderer before the sword
+            // attack begins. Restore it once the equipped pose is active.
+            if (isAttacking) SetVisible(!poseAnimator.SuppressEquipmentSprite);
             ApplyHandGrip();
+        }
+        UpdateSwingEchoes();
+        UpdateSwingTrail();
         if (bloom != null) bloom.Refresh(isOrbiting, player, currentAngle);
         if (isOrbiting && swordRenderer != null) swordRenderer.enabled = false;
         if (isOrbiting && gripRenderer != null) gripRenderer.enabled = false;
@@ -116,6 +132,7 @@ public sealed class OrbitalWeapon : MonoBehaviour
     {
         isAttacking = true;
         directionalAttackProgress = 0f;
+        if (swingTrail != null) { swingTrailCount = 0; swingTrail.positionCount = 0; swingTrail.enabled = false; }
         if (useOriginalPlayerAttackAnimation)
         {
             // Xunjuu v0.1 - ACCION: el spritesheet SwordAttack ya dibuja al
@@ -272,9 +289,11 @@ public sealed class OrbitalWeapon : MonoBehaviour
 
     private void ApplyHandGrip()
     {
-        // Prepare, strike, recover: both ends match the resting pose exactly.
         // Rotate around the handle, never around the middle of the blade.
-        const float restGripAngle = -32f;
+        // The idle and attack art use different hands in front-facing views.
+        // Keep the blade outside the face when the attack changes hands.
+        bool frontView = poseAnimator.FacingIndex == 0 || poseAnimator.FacingIndex == 1 || poseAnimator.FacingIndex == 7;
+        float restGripAngle = frontView ? 32f : -32f;
         float angle = restGripAngle;
         if (poseAnimator.HasCoherentReactions && (poseAnimator.ArtState == 2 || poseAnimator.ArtState == 5))
         {
@@ -285,20 +304,21 @@ public sealed class OrbitalWeapon : MonoBehaviour
         }
         if (poseAnimator.HasReviewedWalk && poseAnimator.ArtState == 1)
         {
-            // Carry the blade outside the silhouette instead of diagonally
-            // through the legs, where only its tip looked like a floating item.
-            // Follow the near arm through both halves of the step. A fixed
-            // forward angle sent the blade through the legs on the back swing.
+            // Follow the swinging hand, with the blade upright and outside
+            // the legs instead of dragging its tip along the ground.
             Vector3 localHand=playerRenderer.transform.InverseTransformPoint(poseAnimator.HandGripWorld);
             float canonicalX=localHand.x*poseAnimator.FacingSign;
-            angle=Mathf.Lerp(125f,235f,Mathf.InverseLerp(-.28f,.28f,canonicalX));
+            angle=Mathf.Lerp(30f,-30f,Mathf.InverseLerp(-.28f,.28f,canonicalX));
         }
         if(isAttacking)
         {
             float t=Mathf.Clamp01(directionalAttackProgress);
-            if(t<.22f)angle=Mathf.Lerp(restGripAngle,35f,Mathf.SmoothStep(0f,1f,t/.22f));
-            else if(t<.64f)angle=Mathf.Lerp(35f,-75f,Mathf.SmoothStep(0f,1f,(t-.22f)/.42f));
-            else angle=Mathf.Lerp(-75f,restGripAngle,Mathf.SmoothStep(0f,1f,(t-.64f)/.36f));
+            float attackRest = restGripAngle;
+            const float windup = 70f;
+            const float followThrough = -90f;
+            if(t<.12f)angle=Mathf.Lerp(attackRest,windup,Mathf.SmoothStep(0f,1f,t/.12f));
+            else if(t<.44f)angle=Mathf.Lerp(windup,followThrough,Mathf.SmoothStep(0f,1f,(t-.12f)/.32f));
+            else angle=Mathf.Lerp(followThrough,attackRest,Mathf.SmoothStep(0f,1f,(t-.44f)/.56f));
         }
         Quaternion plane=playerRenderer!=null?playerRenderer.transform.rotation:player.rotation;
         transform.rotation=plane*Quaternion.Euler(0,0,angle*poseAnimator.FacingSign);
@@ -310,7 +330,7 @@ public sealed class OrbitalWeapon : MonoBehaviour
             transform.position+=poseAnimator.HandGripWorld-swordRenderer.transform.position;
         // At rest the actor occludes the blade, never the other way around.
         // Bring it forward only for a strike; fingers still cover the handle.
-        SetSwordSorting(poseAnimator.FacingAway);
+        SetSwordSorting(poseAnimator.FacingAway && !isAttacking);
         UpdateGripForeground(plane);
     }
 
@@ -341,6 +361,7 @@ public sealed class OrbitalWeapon : MonoBehaviour
         if (attackRoutine != null) StopCoroutine(attackRoutine);
         attackRoutine = null; isAttacking = false; isOrbiting = false;
         if (gripRenderer != null) gripRenderer.enabled = false;
+        if (swingTrail != null) { swingTrailCount = 0; swingTrail.positionCount = 0; swingTrail.enabled = false; }
         if (bloom != null) bloom.Refresh(false, player, currentAngle);
     }
 
@@ -392,6 +413,17 @@ public sealed class OrbitalWeapon : MonoBehaviour
         swordRenderer.sharedMaterial=equipmentMaterial;
         swordRenderer.color=Color.white;
         equippedScale=Vector3.one;
+        for (int i = 0; i < swingEchoes.Length; i++)
+        {
+            if (swingEchoes[i] != null) continue;
+            var echo = new GameObject("Macuahuitl_Rastro_" + (i + 1));
+            echo.transform.SetParent(player, false);
+            swingEchoes[i] = echo.AddComponent<SpriteRenderer>();
+            swingEchoes[i].sprite = equipmentSprite;
+            swingEchoes[i].sharedMaterial = equipmentMaterial;
+            swingEchoes[i].color = new Color(1f, 1f, 1f, i == 0 ? .22f : .11f);
+            swingEchoes[i].enabled = false;
+        }
         if (gripRenderer == null)
         {
             var grip = new GameObject("Macuahuitl_Mano_Sujecion");
@@ -399,12 +431,110 @@ public sealed class OrbitalWeapon : MonoBehaviour
             grip.transform.SetParent(transform, false);
             gripRenderer = grip.AddComponent<SpriteRenderer>();
         }
+        if (swingTrail == null)
+        {
+            var shader = Shader.Find("Sprites/Default");
+            if (shader != null)
+            {
+                var tip = new GameObject("Macuahuitl_Filo_Rastro");
+                tip.transform.SetParent(swordRenderer.transform, false);
+                tip.transform.localPosition = new Vector3(0, equipmentSprite.bounds.max.y * .92f, 0);
+                swingTrail = tip.AddComponent<LineRenderer>();
+                swingTrailMaterial = new Material(shader) { name = "Macuahuitl_Tajo_Suave" };
+                swingTrail.sharedMaterial = swingTrailMaterial;
+                swingTrail.useWorldSpace = true;
+                swingTrail.positionCount = 0;
+                swingTrail.numCornerVertices = 4;
+                swingTrail.numCapVertices = 2;
+                swingTrail.widthCurve = new AnimationCurve(new Keyframe(0, 0), new Keyframe(.45f, .13f), new Keyframe(1, .035f));
+                swingTrail.colorGradient = new Gradient
+                {
+                    colorKeys = new[] { new GradientColorKey(new Color(1f, .97f, .82f), 0), new GradientColorKey(new Color(1f, .84f, .51f), 1) },
+                    alphaKeys = new[] { new GradientAlphaKey(0, 0), new GradientAlphaKey(.72f, .45f), new GradientAlphaKey(.48f, 1) }
+                };
+                swingTrail.alignment = LineAlignment.View;
+                swingTrail.enabled = false;
+            }
+        }
     }
 
     private void OnDestroy()
     {
+        foreach (var echo in swingEchoes) if (echo != null) Destroy(echo.gameObject);
         if(equipmentSprite!=null)Destroy(equipmentSprite);
         if(equipmentMaterial!=null)Destroy(equipmentMaterial);
+        if(swingTrailMaterial!=null)Destroy(swingTrailMaterial);
+    }
+
+    private void UpdateSwingTrail()
+    {
+        if (swingTrail == null) return;
+        bool visible = isAttacking && !isOrbiting && swordRenderer != null && swordRenderer.enabled
+            && poseAnimator != null && poseAnimator.HasCoherentArtSet && !poseAnimator.SuppressEquipmentSprite;
+        if (!visible)
+        {
+            swingTrailCount = 0;
+            swingTrail.positionCount = 0;
+            swingTrail.enabled = false;
+            return;
+        }
+        float t = directionalAttackProgress;
+        if (t >= .12f && t <= .52f)
+        {
+            Vector3 tip = swingTrail.transform.position;
+            if (swingTrailCount == 0 || Vector3.Distance(tip, swingTrailPoints[swingTrailCount - 1]) > .018f)
+            {
+                if (swingTrailCount == swingTrailPoints.Length)
+                {
+                    for (int i = 1; i < swingTrailCount; i++) swingTrailPoints[i - 1] = swingTrailPoints[i];
+                    swingTrailCount--;
+                }
+                swingTrailPoints[swingTrailCount++] = tip;
+                swingTrail.positionCount = swingTrailCount;
+                for (int i = 0; i < swingTrailCount; i++) swingTrail.SetPosition(i, swingTrailPoints[i]);
+            }
+        }
+        swingTrail.enabled = swingTrailCount >= 2 && t < .74f;
+        if (playerRenderer != null)
+            swingTrail.sortingLayerID = playerRenderer.sortingLayerID;
+        if (playerRenderer != null)
+            swingTrail.sortingOrder = playerRenderer.sortingOrder - 1;
+    }
+
+    private void UpdateSwingEchoes()
+    {
+        bool show = isAttacking && !isOrbiting && swordRenderer != null && swordRenderer.enabled
+            && poseAnimator != null && poseAnimator.HasCoherentArtSet && !poseAnimator.SuppressEquipmentSprite;
+        if (!show)
+        {
+            echoSamples = 0;
+            echoSampleClock = 0f;
+            foreach (var echo in swingEchoes) if (echo != null) echo.enabled = false;
+            return;
+        }
+
+        echoSampleClock += Time.deltaTime;
+        if (echoSamples == 0 || echoSampleClock >= .035f)
+        {
+            echoSampleClock = 0f;
+            echoPositions[1] = echoPositions[0];
+            echoRotations[1] = echoRotations[0];
+            echoPositions[0] = swordRenderer.transform.position;
+            echoRotations[0] = swordRenderer.transform.rotation;
+            echoSamples = Mathf.Min(echoSamples + 1, 3);
+        }
+        for (int i = 0; i < swingEchoes.Length; i++)
+        {
+            var echo = swingEchoes[i];
+            if (echo == null) continue;
+            echo.enabled = echoSamples > i + 1 && directionalAttackProgress > .18f && directionalAttackProgress < .84f;
+            if (!echo.enabled) continue;
+            echo.transform.SetPositionAndRotation(echoPositions[i], echoRotations[i]);
+            echo.transform.localScale = swordRenderer.transform.localScale;
+            echo.sortingLayerID = swordRenderer.sortingLayerID;
+            echo.sortingOrder = playerRenderer != null ? playerRenderer.sortingOrder - 2 - i
+                : swordRenderer.sortingOrder - 1 - i;
+        }
     }
 
     private static float MirrorAngle(float angle, float facing)

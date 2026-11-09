@@ -7,12 +7,12 @@ public sealed partial class XunjuuCompleteSpriteAnimator
     {
         if (breathingMeshesReady) return;
         // OverrideGeometry must run in the player loop, not in Awake's load phase.
-        if (artWalk != null) for (int i = 0; i < artWalk.Length; i += 8) BuildBreathingMesh(artWalk[i]);
-        if (artArmed != null) for (int i = 0; i < artArmed.Length; i += 8) BuildBreathingMesh(artArmed[i]);
+        if (reviewedWalk != null) for (int row = 0; row < IdleWalkFrames.Length; row++)
+            BuildBreathingMesh(reviewedWalk[row * 8 + IdleWalkFrames[row]]);
         breathingMeshesReady = true;
     }
     // A small mesh lets the shader move the torso without stretching the legs.
-    // Created once for the thirteen idle poses; no per-frame geometry allocations.
+    // Created once for the six directions used at rest; no per-frame geometry allocations.
     private static void BuildBreathingMesh(Sprite sprite)
     {
         const int columns = 4, rows = 16;
