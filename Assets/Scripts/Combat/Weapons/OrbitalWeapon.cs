@@ -105,10 +105,13 @@ public sealed class OrbitalWeapon : MonoBehaviour
         // empty space while a four-frame arm changes pose.
         if(!isOrbiting && poseAnimator!=null && poseAnimator.HasDirectionalArt)
         {
-            // An earlier bare-hand frame can hide the renderer before the sword
-            // attack begins. Restore it once the equipped pose is active.
-            if (isAttacking) SetVisible(!poseAnimator.SuppressEquipmentSprite);
-            ApplyHandGrip();
+            if (poseAnimator.UsesBakedWeaponPose)
+                SetVisible(false);
+            else
+            {
+                if (isAttacking) SetVisible(!poseAnimator.SuppressEquipmentSprite);
+                ApplyHandGrip();
+            }
         }
         UpdateSwingEchoes();
         UpdateSwingTrail();
@@ -278,7 +281,11 @@ public sealed class OrbitalWeapon : MonoBehaviour
 
     private void ReturnToRest()
     {
-        if(poseAnimator!=null && poseAnimator.HasDirectionalArt){ApplyHandGrip();SetVisible(true);return;}
+        if(poseAnimator!=null && poseAnimator.HasDirectionalArt)
+        {
+            if (poseAnimator.UsesBakedWeaponPose) { SetVisible(false); return; }
+            ApplyHandGrip(); SetVisible(true); return;
+        }
         float facing = GetFacingSign();
         transform.localPosition = GetRestPosition(facing);
         transform.localRotation = GetRestRotation(facing);

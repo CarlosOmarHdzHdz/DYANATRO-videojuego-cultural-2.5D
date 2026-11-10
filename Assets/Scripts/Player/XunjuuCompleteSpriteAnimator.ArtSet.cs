@@ -33,8 +33,10 @@ public sealed partial class XunjuuCompleteSpriteAnimator
     public float BreathingAmount { get; private set; }
     public bool HasCoherentArtSet => artSetReady;
     public int ArtState => artState;
-    public bool UsesBakedWeaponPose => false;
-    public bool SuppressEquipmentSprite => artSetReady && (HandGripSprite == null || artState == 4 || artState == 3 && !playerController.IsSwordAnimationActive);
+    public bool UsesBakedWeaponPose => artSetReady && artState == 3 && HasAuthoredSwordAttack
+        && playerController != null && playerController.IsSwordAnimationActive;
+    public bool SuppressEquipmentSprite => artSetReady && (UsesBakedWeaponPose || HandGripSprite == null
+        || artState == 4 || artState == 3 && !playerController.IsSwordAnimationActive);
     // Both diagonal variants in the source face right. Mirror the authored
     // right-facing diagonals for leftward movement; the side views are distinct.
     // FacingIndex: S, SW, W, NW, N, NE, E, SE.
@@ -43,7 +45,6 @@ public sealed partial class XunjuuCompleteSpriteAnimator
     // Hold a grounded pose from the actual walking atlas. Switching to the
     // older Locomotion/Actions artwork changed the face, vest and bag on stop.
     private static readonly int[] IdleWalkFrames = { 4, 2, 2, 2, 0 };
-    private static readonly int[] SwordImpactFrames = { 5, 3, 3, 3, 3 };
 
     private bool BuildArtSet()
     {
@@ -76,6 +77,7 @@ public sealed partial class XunjuuCompleteSpriteAnimator
         reviewedWalk = SliceArt(walkCycle, 8, 5, ppu, info.ground - bottom * ppu, cycle.grips, 8);
         ReviewedWalkResourcePath = coherentRoot + "WalkCycle";
         artReactions = SliceArt(reactions, 5, 5, ppu, info.ground - bottom * ppu, info.reactionGrips, 5);
+        BuildSwordAttackArt(bottom);
         artMaterial = new Material(shader) { name = "DYANATRO_Pixel_Coherente" };
         artMaterial.SetFloat("_KeyMode", 2); // Authored alpha, no color-key removal of clothing.
         artMaterial.SetFloat("_UseArtTexture", 1);
@@ -141,8 +143,13 @@ public sealed partial class XunjuuCompleteSpriteAnimator
         else if (state == 3)
         {
             float impact = playerController.VisualAttackImpactDelay;
-            float recovery = Mathf.Min(playerController.VisualAttackDuration * .8f, impact + .12f);
-            frame = artClock < impact ? 0 : artClock < recovery ? 1 : 2;
+            if (playerController.IsSwordAnimationActive && HasAuthoredSwordAttack)
+                frame = SwordPoseAt(artClock, impact, playerController.VisualAttackDuration);
+            else
+            {
+                float recovery = Mathf.Min(playerController.VisualAttackDuration * .8f, impact + .12f);
+                frame = artClock < impact ? 0 : artClock < recovery ? 1 : 2;
+            }
         }
         else if (state == 5) frame = 4;
         else if (state == 4) frame = artClock < .18f ? 4 : 5;
@@ -156,11 +163,13 @@ public sealed partial class XunjuuCompleteSpriteAnimator
                 : state == 5 ? 2 : artClock < .12f ? 2 : artClock < .28f ? 3 : 4;
             spriteRenderer.sprite = artReactions[row * 5 + frame];
         }
+        else if (UsesBakedWeaponPose)
+            spriteRenderer.sprite = authoredSwordAttacks[row * 6 + frame];
         else if (state == 1 || state == 0 || state == 3 && playerController.IsSwordAnimationActive)
         {
             row = ActionViews[FacingIndex];
             mirror = FacingIndex >= 1 && FacingIndex <= 3;
-            int pose = state == 3 ? (frame == 1 ? SwordImpactFrames[row] : IdleWalkFrames[row]) : frame;
+            int pose = state == 3 ? (frame == 1 ? 3 : IdleWalkFrames[row]) : frame;
             spriteRenderer.sprite = reviewedWalk[row * 8 + pose];
         }
         else spriteRenderer.sprite = artActions[row * 6 + frame];
@@ -185,6 +194,7 @@ public sealed partial class XunjuuCompleteSpriteAnimator
         if (artActions != null) foreach (var sprite in artActions) if (sprite != null) Destroy(sprite);
         if (artReactions != null) foreach (var sprite in artReactions) if (sprite != null) Destroy(sprite);
         if (reviewedWalk != null) foreach (var sprite in reviewedWalk) if (sprite != null) Destroy(sprite);
+        if (authoredSwordAttacks != null) foreach (var sprite in authoredSwordAttacks) if (sprite != null) Destroy(sprite);
         if (artMaterial != null) Destroy(artMaterial);
     }
 }

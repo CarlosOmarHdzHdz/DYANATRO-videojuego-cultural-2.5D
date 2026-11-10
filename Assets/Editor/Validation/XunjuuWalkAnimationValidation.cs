@@ -242,62 +242,53 @@ public static class XunjuuWalkAnimationValidation
                 Check(motion.ArtState == 2 && motion.ActiveFrame == 1, "Jump descent pose failed");
                 jump.SetValue(player, false);
             }
-            // Armed poses keep the same body sheets and one separate weapon.
+            // Each armed attack has six newly illustrated poses with a weapon in
+            // the hand. The normal equipment renderer must be hidden during them.
             var sword = typeof(PlayerController).GetField("swordAnimationActive", Private);
             var weaponTick = typeof(OrbitalWeapon).GetMethod("LateUpdate", Private);
             var weaponAttack = typeof(OrbitalWeapon).GetField("isAttacking", Private);
-            var weaponProgress = typeof(OrbitalWeapon).GetField("directionalAttackProgress", Private);
             var equippedSprite = blade.sprite;
-            var equippedHeight = equippedSprite.bounds.size.y;
+            Check(motion.HasAuthoredSwordAttack, "New authored weapon poses did not load");
+            Directory.CreateDirectory("output/authored-attack-review-20261109");
+            string[] attackViews = { "AttackFront", "AttackFrontDiagonal", "AttackSide", "AttackBackDiagonal", "AttackBack" };
+            int[] attackHeights = { 419, 410, 353, 322, 437 };
+            int[] attackFeet = { 617, 617, 596, 548, 616 };
+            var attackFrames = new System.Collections.Generic.HashSet<Sprite>();
             foreach (int angle in new[] { 0, 1, 2, 3, 4, 5, 6, 7 })
             {
                 facing.SetValue(motion, angle); attack.SetValue(player, true); sword.SetValue(player, true);
                 weaponAttack.SetValue(weapon, true);
-                for (int stage = 0; stage < 3; stage++)
+                float impactAt = player.VisualAttackImpactDelay;
+                float attackLength = player.VisualAttackDuration;
+                float[] attackTimes = { 0f, impactAt * .4f, impactAt * .8f, impactAt + .01f,
+                    impactAt + .10f, attackLength * .9f };
+                int view = expectedWalkRows[angle];
+                var attackTexture = Resources.Load<Texture2D>(XunjuuCompleteSpriteAnimator.SwordAttackResourceRoot + attackViews[view]);
+                Check(attackTexture != null && attackTexture.width == 2172 && attackTexture.height == 724,
+                    "Missing authored attack sheet for view " + view);
+                Check(attackTexture.filterMode == FilterMode.Point && attackTexture.mipmapCount == 1,
+                    "Authored attack was imported with blurred filtering");
+                for (int stage = 0; stage < 6; stage++)
                 {
                     state.SetValue(motion, 3);
-                    float sampleTime = stage == 0 ? 0 : stage == 1 ? player.VisualAttackImpactDelay + .01f : player.VisualAttackDuration;
-                    clock.SetValue(motion, sampleTime - Time.deltaTime);
+                    clock.SetValue(motion, attackTimes[stage] - Time.deltaTime);
                     method.Invoke(motion, null);
-                    weaponProgress.SetValue(weapon, stage == 0 ? .1f : stage == 1 ? .5f : .9f);
                     weaponTick.Invoke(weapon, null);
-                    Check(!motion.UsesBakedWeaponPose && motion.ActiveFrame == stage, "Armed strike changed body frame or weapon mode");
-                    Check(renderer.sprite.texture == Resources.Load<Texture2D>(motion.ArtResourceRoot + "WalkCycle"), "Armed strike changed character design");
-                    Check(Mathf.Approximately(renderer.sprite.pixelsPerUnit, ppu), "Armed strike changed character scale");
-                    Check(blade.enabled && fingers.enabled && blade.sprite == equippedSprite, "Armed strike changed or hid the equipped weapon");
-                    Check(Mathf.Approximately(blade.sprite.bounds.size.y, equippedHeight) && blade.transform.localScale == Vector3.one,
-                        "Equipped weapon shrank during the strike");
-                    Check(Vector3.Distance(blade.transform.position, motion.HandGripWorld) < .0001f, "Armed strike detached the weapon");
-                    await CaptureRendered(player, "output/motion-skin-review-20261103/weapon-" + angle + "-" + stage + ".png");
+                    Check(motion.UsesBakedWeaponPose && motion.ActiveFrame == stage, "Authored strike stage failed: " + angle + "/" + stage);
+                    Check(renderer.sprite.texture == attackTexture && renderer.sprite.name == "DYANATRO_Sword_" + view + "_" + stage,
+                        "Armed strike used walking artwork or wrong direction");
+                    Check(attackFrames.Add(renderer.sprite) || angle >= 5, "Attack repeats a pose instead of using the next frame");
+                    Check(Mathf.Abs(attackHeights[view] / renderer.sprite.pixelsPerUnit - XunjuuWorldScale.PlayerLocalHeight) < .005f,
+                        "Attack character height changed");
+                    float foot = (attackTexture.height - attackFeet[view] - renderer.sprite.pivot.y) / renderer.sprite.pixelsPerUnit;
+                    Check(Mathf.Abs(foot - (float)typeof(XunjuuCompleteSpriteAnimator).GetField("artFoot", Private).GetValue(motion)) < .005f,
+                        "Attack feet detached from the ground anchor");
+                    Check(!blade.enabled && !fingers.enabled && blade.sprite == equippedSprite,
+                        "Equipped weapon duplicated over the authored weapon frame");
+                    await CaptureRendered(player, "output/authored-attack-review-20261109/weapon-" + angle + "-" + stage + ".png");
                 }
-                if (angle == 0)
-                {
-                    state.SetValue(motion, 3);
-                    clock.SetValue(motion, player.VisualAttackImpactDelay + .01f - Time.deltaTime);
-                    method.Invoke(motion, null);
-                    var trail = weapon.GetComponentInChildren<LineRenderer>(true);
-                    Check(trail != null, "Armed swing has no blade-tip trail");
-                    // The earlier pose samples used artificial progress jumps.
-                    // A real attack clears its trail before starting a new arc.
-                    typeof(OrbitalWeapon).GetField("swingTrailCount", Private).SetValue(weapon, 0);
-                    trail.positionCount = 0;
-                    Quaternion firstSwingRotation = Quaternion.identity;
-                    foreach (float progress in new[] { .14f, .19f, .24f, .29f, .34f, .39f, .44f, .49f })
-                    {
-                        weaponProgress.SetValue(weapon, progress);
-                        weaponTick.Invoke(weapon, null);
-                        if (progress == .14f) firstSwingRotation = blade.transform.rotation;
-                        await Task.Delay(18);
-                    }
-                    weaponTick.Invoke(weapon, null);
-                    Check(Quaternion.Angle(firstSwingRotation, blade.transform.rotation) > 90f,
-                        "Armed swing does not sweep through a visible arc");
-                    Check(trail.positionCount >= 2, "Blade-tip trail did not follow the swing");
-                    var echo = player.transform.Find("Macuahuitl_Rastro_1").GetComponent<SpriteRenderer>();
-                    Check(echo.enabled && echo.sprite == equippedSprite && echo.color.a < .25f,
-                        "Armed swing lost its short, matching-weapon afterimage");
-                    await CaptureRendered(player, "output/motion-skin-review-20261103/weapon-echo-0.png");
-                }
+                var trail = weapon.GetComponentInChildren<LineRenderer>(true);
+                Check(trail == null || !trail.enabled, "A separate weapon trail appeared over the authored sword");
                 weaponAttack.SetValue(weapon, false);
                 attack.SetValue(player, false); sword.SetValue(player, false);
                 jump.SetValue(player, true); method.Invoke(motion, null); weaponTick.Invoke(weapon, null);
@@ -475,7 +466,8 @@ public static class XunjuuWalkAnimationValidation
             await CaptureRendered(player, "output/walk-animation-20261029/derrota.png");
             dead.SetValue(player, false);
             File.WriteAllText("output/breathing-review-20261103/result.txt", "PASS: new reference atlas selected; 40 distinct poses; eight facings rendered; distance-driven walk; armed grip; unarmed/armed attacks and jump; binary alpha; localized chest/shoulder breathing with grounded feet; shader and hand alignment; fixed physics root; pause and reduced motion; bounded particles; hurt and defeat.\n");
-            File.WriteAllText("output/motion-skin-review-20261103/result.txt", "PASS: current walking/rest/action/reaction body sheets active; separate macuahuitl keeps one sprite and world scale through idle, walking, jumping and attacks; 40 distinct walking frames; all eight directions; grip follows hands; pause and breathing unchanged; visual transitions captured for all facings when graphics are available.\n");
+            File.WriteAllText("output/motion-skin-review-20261103/result.txt", "PASS: current walking/rest/action/reaction body sheets active; six authored armed attack poses for five views; equipment hidden during baked strikes and held during idle, walking and jumping; 40 distinct walking frames; all eight directions; pause and breathing unchanged.\n");
+            File.WriteAllText("output/authored-attack-review-20261109/result.txt", "PASS: 30 distinct weapon attack sprites; five authored views mirrored to eight facings; all six timed stages; stable body scale and foot anchor; no duplicate equipment or separate trail.\n");
             Debug.Log("[WALK ANIMATION PASS]"); code = 0;
         }
         catch (Exception ex) { Debug.LogException(ex); }

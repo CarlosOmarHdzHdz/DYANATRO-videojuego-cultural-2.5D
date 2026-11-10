@@ -2,10 +2,11 @@ using UnityEditor;
 
 public sealed class DyanatroCoherentSpriteImporter : AssetPostprocessor
 {
-    public override uint GetVersion()=>4;
+    public override uint GetVersion()=>5;
     void OnPreprocessTexture()
     {
-        if (!assetPath.StartsWith("Assets/Resources/Sprites/Player/Dyanatro20261105Coherencia/")) return;
+        bool attack = assetPath.StartsWith("Assets/Resources/Sprites/Player/Dyanatro20261109Attacks/");
+        if (!attack && !assetPath.StartsWith("Assets/Resources/Sprites/Player/Dyanatro20261105Coherencia/")) return;
         var importer = (TextureImporter)assetImporter;
         importer.textureType = TextureImporterType.Sprite;
         importer.spriteImportMode = SpriteImportMode.Single;
@@ -16,7 +17,7 @@ public sealed class DyanatroCoherentSpriteImporter : AssetPostprocessor
         importer.wrapMode = UnityEngine.TextureWrapMode.Clamp;
         importer.npotScale = TextureImporterNPOTScale.None;
         importer.textureCompression = TextureImporterCompression.Uncompressed;
-        importer.maxTextureSize = 2048;
+        importer.maxTextureSize = attack ? 4096 : 2048;
     }
 
 }

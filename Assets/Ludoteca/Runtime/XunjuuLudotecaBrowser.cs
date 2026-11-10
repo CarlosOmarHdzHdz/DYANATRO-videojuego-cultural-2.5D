@@ -46,16 +46,16 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
 
     private readonly string[] surveyQuestions =
     {
-        "La ludoteca fue facil de comprender.",
+        "La ludoteca fue fácil de comprender.",
         "El diseño visual representa adecuadamente la cultura mazahua.",
-        "La informacion cultural fue clara y comprensible.",
-        "La galeria ayudo a reconocer elementos de la cultura mazahua.",
-        "Las palabras en mazahua despertaron interes por conocer la lengua.",
-        "El minijuego reforzo el aprendizaje cultural.",
-        "La navegacion entre las secciones fue sencilla.",
+        "La información cultural fue clara y comprensible.",
+        "La galería ayudó a reconocer elementos de la cultura mazahua.",
+        "Las palabras en mazahua despertaron interés por conocer la lengua.",
+        "El minijuego reforzó el aprendizaje cultural.",
+        "La navegación entre las secciones fue sencilla.",
         "La ludoteca complementa correctamente la historia del videojuego.",
-        "Los videojuegos son utiles para difundir culturas originarias.",
-        "La ludoteca cumplio con su objetivo educativo."
+        "Los videojuegos son útiles para difundir culturas originarias.",
+        "La ludoteca cumplió con su objetivo educativo."
     };
 
     private readonly string[] miniGameTerms =
@@ -92,6 +92,8 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
     private Image pageAccentBar;
     private TMP_Text miniGameText;
     private TMP_Text surveyText;
+    private TMP_Text surveyCounter, surveyAnswerNote;
+    private readonly Image[] surveyProgress=new Image[10];
     private Button[] miniGameAnswerButtons;
     private readonly Stack<Page> history = new Stack<Page>();
     private readonly Dictionary<Page, Image> navigationImages = new Dictionary<Page, Image>();
@@ -124,6 +126,7 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
             return;
 
         hostCanvas = canvas;
+        LoadBookContents();
         BuildBrowser(tree, flower, cloud);
         XunjuuInterfaceTheme.PolishButtons(browserRoot.transform);
         initialized = true;
@@ -149,6 +152,9 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
             }
         }
         browserRoot.SetActive(true);
+        // The director applies the global font after constructing the menu. Restore the
+        // same font family with dynamic glyphs when the book opens, for nasal vowels.
+        if(bookFont!=null)foreach(var label in browserRoot.GetComponentsInChildren<TMP_Text>(true))label.font=bookFont;
         browserRoot.transform.SetAsLastSibling();
         if(browserEntrance!=null)StopCoroutine(browserEntrance);
         browserEntrance=StartCoroutine(AnimateBrowserEntrance());
@@ -274,6 +280,7 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
         SetRect(footer.GetComponent<RectTransform>(), Vector2.zero, new Vector2(1f, 0.045f));
         statusText = Text(footer.transform, "ESPACIO CULTURAL DIGITAL     ·     EXPLORAR   /   APRENDER   /   RECORDAR", 17, TextAnchor.MiddleLeft, ParchmentShade);
         statusText.rectTransform.offsetMin = new Vector2(20f, 0f);
+        DecorateAsBook(window,nav,content,top,footer);
         browserRoot.SetActive(false);
     }
 
@@ -347,55 +354,9 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
         return BuildLearningDashboard(parent);
     }
 
-    private GameObject BuildCulturePage(Transform parent)
-    {
-        GameObject root = new GameObject("Cultura_Visual", typeof(RectTransform));
-        root.transform.SetParent(parent, false);
-        SetRect(root.GetComponent<RectTransform>(), new Vector2(.035f,.075f), new Vector2(.965f,.80f));
-        EditorialCard(root.transform, "INDUMENTARIA Y TEXTILES",
-            "Observa prendas, materiales y técnicas. La galería reúne imágenes para conocer sus detalles.",
-            NavigationIcon(Page.Culture), new Vector2(.17f,.54f), TextileGrana);
-        EditorialCard(root.transform, "MILPA Y TERRITORIO",
-            "El maíz y la milpa aparecen en el paisaje del juego. Explora sus imágenes y vocabulario.",
-            ElementIcon(0), new Vector2(.50f,.54f), Gold);
-        EditorialCard(root.transform, "MEMORIA Y TRADICIÓN",
-            "Las celebraciones, las palabras y los relatos invitan a escuchar a la comunidad.",
-            NavigationIcon(Page.Language), new Vector2(.83f,.54f), ForestGreen);
-        TextBlock(root.transform, "El contenido cultural y lingüístico requiere revisión con fuentes y personas de la comunidad mazahua.",
-            17, new Vector2(.5f,.13f), new Vector2(1200f,42f), TextAnchor.MiddleCenter, GoldDark);
-        Button(root.transform, "LEER TEXTO COMPLETO", new Vector2(.5f,.045f),
-            new Vector2(300f,48f), OpenReading, ForestGreen);
-        return root;
-    }
+    private GameObject BuildCulturePage(Transform parent) => BuildHistoryBook(parent);
 
-    private GameObject BuildLanguagePage(Transform parent)
-    {
-        GameObject root = new GameObject("Lengua_Visual", typeof(RectTransform));
-        root.transform.SetParent(parent, false);
-        SetRect(root.GetComponent<RectTransform>(), new Vector2(.045f,.085f), new Vector2(.955f,.78f));
-
-        GameObject vocabulary = Panel(root.transform, "Vocabulario_Demostrativo", new Color(.99f,.97f,.92f,1f));
-        SetRect(vocabulary.GetComponent<RectTransform>(), new Vector2(.025f,.10f), new Vector2(.60f,.93f));
-        AddOutline(vocabulary, ForestGreen, 2f);
-        TextBlock(vocabulary.transform, "VOCABULARIO DEMOSTRATIVO", 24, new Vector2(.5f,.88f),
-            new Vector2(580f,48f), TextAnchor.MiddleCenter, ForestGreen).fontStyle = FontStyles.Bold;
-        TextBlock(vocabulary.transform,
-            "jñiñi  ·  pueblo\nndechjö  ·  maíz\nmúbú  ·  corazón / vida\nnu t'eje  ·  bosque\nndajma  ·  flor\nlala  ·  pato\npjanteje  ·  venado",
-            24, new Vector2(.5f,.44f), new Vector2(490f,315f), TextAnchor.MiddleLeft, ForestDeep);
-
-        GameObject note = Panel(root.transform, "Nota_De_Lengua", new Color(.99f,.97f,.92f,1f));
-        SetRect(note.GetComponent<RectTransform>(), new Vector2(.635f,.10f), new Vector2(.975f,.93f));
-        AddOutline(note, Gold, 2f);
-        CreateCardIcon(note.transform, NavigationIcon(Page.Language), new Vector2(.5f,.73f), new Vector2(156f,156f));
-        TextBlock(note.transform, "ESCUCHAR Y APRENDER", 22, new Vector2(.5f,.43f),
-            new Vector2(400f,45f), TextAnchor.MiddleCenter, GoldDark).fontStyle = FontStyles.Bold;
-        TextBlock(note.transform,
-            "La escritura, la variante regional, el contexto y la pronunciación deben validarse antes de publicar estas fichas.",
-            20, new Vector2(.5f,.21f), new Vector2(360f,140f), TextAnchor.MiddleCenter, ForestDeep);
-        Button(root.transform, "LEER TEXTO COMPLETO", new Vector2(.5f,.045f),
-            new Vector2(300f,48f), OpenReading, ForestGreen);
-        return root;
-    }
+    private GameObject BuildLanguagePage(Transform parent) => BuildDictionaryBook(parent);
 
     private void EditorialCard(Transform parent, string title, string body, Sprite art, Vector2 anchor, Color accent)
     {
@@ -578,11 +539,12 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
                 SetPage("Explora la cultura mazahua", "inicio", "Consulta historias, imagenes y palabras; despues pon a prueba lo aprendido.\nSelecciona una seccion del menu lateral. Todo permanece dentro del videojuego.");
                 break;
             case Page.Culture:
-                SetPage("Cultura mazahua", "cultura", "VESTIMENTA\nLa indumentaria es una expresion de identidad comunitaria.\n\nGASTRONOMIA\nLa milpa y el maiz forman parte del entorno representado en el juego.\n\nFESTIVIDADES Y TRADICIONES\nSe presentaran celebraciones, memoria oral y practicas comunitarias con fuentes documentales.\n\nEl contenido definitivo debera ser revisado con fuentes academicas y, cuando sea posible, con integrantes o especialistas de la comunidad mazahua.");
+                SetPage("Historia y cultura mazahua", "cultura", string.Empty);
+                statusText.text="Selecciona un capítulo · Desplázate sobre el texto para continuar leyendo";
                 break;
             case Page.Gallery:
                 SetPage("Galería multimedia", "galeria", string.Empty);
-                statusText.text = "Toca una ficha para conocerla · Fotografías acreditadas e ilustraciones conceptuales";
+                statusText.text = "20 fotografías documentadas · Toca para leer · Enlace de autoría en cada ficha";
                 break;
             case Page.Fauna:
                 SetPage("Archivo de fauna · " + XunjuuFaunaCatalog.CapturedCount + "/" + XunjuuFaunaCatalog.Entries.Count, "fauna", string.Empty);
@@ -590,7 +552,8 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
                 statusText.text = "Coleccion de observacion · captura sin combate con la tecla C";
                 break;
             case Page.Language:
-                SetPage("Lengua mazahua", "lengua", "VOCABULARIO DEMOSTRATIVO\n\njñiñi - pueblo\nndechjö - maiz\nmúbú - corazon / vida\nnu t'eje - el bosque\nndajma - flor\nlala - pato\npjanteje - venado\n\nAntes de publicar se deberan validar escritura, variante regional, contexto y pronunciacion con una fuente especializada.");
+                SetPage("Diccionario mazahua", "lengua", string.Empty);
+                statusText.text="Consulta sin conexión · Las grabaciones se escuchan en la fuente externa y requieren internet";
                 break;
             case Page.Plants:
                 SetPage("Herbolaria · " + XunjuuMedicinalPlantCatalog.RegisteredCount + "/" + XunjuuMedicinalPlantCatalog.Entries.Count, "herbolaria", string.Empty);
@@ -606,6 +569,7 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
                 RefreshSurvey();
                 break;
         }
+        if(bookFolio!=null)bookFolio.text="DYANATR’O   /   "+((int)page+1).ToString("00");
         if(pageEntrance!=null)StopCoroutine(pageEntrance);
         if(contentFade!=null && browserRoot.activeInHierarchy)
             pageEntrance=StartCoroutine(AnimatePageEntrance());
@@ -630,17 +594,20 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
 
     private System.Collections.IEnumerator AnimatePageEntrance()
     {
-        if(XunjuuPresentationPreferences.ReducedMotion){contentFade.alpha=1;pageTitle.rectTransform.localScale=Vector3.one;pageEntrance=null;yield break;}
+        if(XunjuuPresentationPreferences.ReducedMotion){if(bookTurn!=null)bookTurn.gameObject.SetActive(false);contentFade.alpha=1;pageTitle.rectTransform.localScale=Vector3.one;pageEntrance=null;yield break;}
         float elapsed=0f;
+        if(bookTurn!=null)bookTurn.gameObject.SetActive(true);
         while(elapsed<.20f)
         {
             elapsed+=Time.unscaledDeltaTime;
             float t=Mathf.SmoothStep(0f,1f,Mathf.Clamp01(elapsed/.20f));
-            contentFade.alpha=Mathf.Lerp(.72f,1f,t);
+            if(bookTurn!=null){float x=Mathf.Lerp(.035f,.97f,t);SetRect(bookTurn,new Vector2(x,.05f),new Vector2(x+.008f,.98f));}
+            contentFade.alpha=Mathf.Lerp(.86f,1f,t);
             pageTitle.rectTransform.localScale=Vector3.one*Mathf.Lerp(.96f,1f,t);
             yield return null;
         }
         contentFade.alpha=1f;
+        if(bookTurn!=null)bookTurn.gameObject.SetActive(false);
         pageTitle.rectTransform.localScale=Vector3.one;
         pageEntrance=null;
     }
@@ -660,9 +627,9 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
             if (entry.Value == null)
                 continue;
             bool active = entry.Key == currentPage;
-            entry.Value.color = active ? Parchment : ForestDeep;
+            entry.Value.color = active ? BookPaper : BookLeather;
             if (navigationLabels.TryGetValue(entry.Key, out TMP_Text label))
-                label.color = active ? ForestDeep : Parchment;
+                label.color = active ? BookInk : Parchment;
             if (navigationNumbers.TryGetValue(entry.Key, out TMP_Text number))
                 number.color = active ? PageAccent(entry.Key) : Gold;
             if (navigationAccents.TryGetValue(entry.Key, out GameObject accent))
@@ -856,15 +823,45 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
         GameObject root = new GameObject("Evaluacion", typeof(RectTransform));
         root.transform.SetParent(parent, false);
         SetRect(root.GetComponent<RectTransform>(), new Vector2(0.04f, 0.08f), new Vector2(0.96f, 0.80f));
-        var question=Panel(root.transform,"Panel_Pregunta_Evaluacion",new Color(.995f,.987f,.96f));
-        SetRect(question.GetComponent<RectTransform>(),new Vector2(.025f,.52f),new Vector2(.975f,.97f));AddOutline(question,ParchmentShade,1f);
-        surveyText = TextBlock(root.transform, string.Empty, 32, new Vector2(0.5f, 0.74f), new Vector2(1160f, 220f), TextAnchor.MiddleCenter, ForestDeep);
-        Button(root.transform, "Totalmente de acuerdo", new Vector2(0.25f, 0.38f), new Vector2(350f, 70f), () => AnswerSurvey(4), ForestGreenLight);
-        Button(root.transform, "De acuerdo", new Vector2(0.75f, 0.38f), new Vector2(320f, 70f), () => AnswerSurvey(3), ForestGreen);
-        Button(root.transform, "En desacuerdo", new Vector2(0.25f, 0.18f), new Vector2(350f, 70f), () => AnswerSurvey(2), GoldDark);
-        Button(root.transform, "Totalmente en desacuerdo", new Vector2(0.75f, 0.18f), new Vector2(390f, 70f), () => AnswerSurvey(1), TextileGrana);
-        Button(root.transform, "Anterior", new Vector2(0.12f, 0.04f), new Vector2(190f, 54f), PreviousSurvey, ForestDeep);
+        var question=Panel(root.transform,"Hoja_De_Pregunta",new Color(.987f,.951f,.877f));
+        SetRect(question.GetComponent<RectTransform>(),new Vector2(.025f,.52f),new Vector2(.975f,.98f));
+        AddOutline(question,GoldDark,1f);
+        var ribbon=Panel(question.transform,"Cabecera_Del_Cuaderno",BookLeather);
+        SetRect(ribbon.GetComponent<RectTransform>(),new Vector2(0,.82f),Vector2.one);
+        ribbon.GetComponent<Image>().raycastTarget=false;
+        surveyCounter=BookLabel(question.transform,"",19,new Vector2(.04f,.84f),new Vector2(.38f,.97f),TextAlignmentOptions.MidlineLeft);
+        surveyCounter.color=BookPaper;surveyCounter.fontStyle=FontStyles.Bold;
+        var header=BookLabel(question.transform,"CUADERNO DE EVALUACIÓN",17,new Vector2(.45f,.84f),new Vector2(.96f,.97f),TextAlignmentOptions.MidlineRight);
+        header.color=BookPaper;
+        surveyText=BookLabel(question.transform,"",29,new Vector2(.075f,.22f),new Vector2(.925f,.77f),TextAlignmentOptions.Center);
+        surveyText.fontStyle=FontStyles.Bold;
+        surveyAnswerNote=BookLabel(question.transform,"",16,new Vector2(.075f,.055f),new Vector2(.925f,.21f),TextAlignmentOptions.Center);
+        surveyAnswerNote.color=BookMuted;
+        for(int i=0;i<surveyProgress.Length;i++)
+        {
+            float x=.025f+i*.095f;
+            var step=Panel(root.transform,"Avance_"+(i+1).ToString("00"),new Color(.75f,.66f,.51f));
+            SetRect(step.GetComponent<RectTransform>(),new Vector2(x,.477f),new Vector2(x+.084f,.493f));
+            step.GetComponent<Image>().raycastTarget=false;
+            surveyProgress[i]=step.GetComponent<Image>();
+        }
+        BookLabel(root.transform,"ELIGE UNA RESPUESTA PARA AVANZAR",16,new Vector2(.025f,.425f),new Vector2(.975f,.465f),TextAlignmentOptions.Center).color=BookMuted;
+        SurveyChoice(root.transform,"1   Totalmente en desacuerdo",new Vector2(.04f,.295f),new Vector2(.48f,.405f),1);
+        SurveyChoice(root.transform,"2   En desacuerdo",new Vector2(.52f,.295f),new Vector2(.96f,.405f),2);
+        SurveyChoice(root.transform,"3   De acuerdo",new Vector2(.04f,.16f),new Vector2(.48f,.27f),3);
+        SurveyChoice(root.transform,"4   Totalmente de acuerdo",new Vector2(.52f,.16f),new Vector2(.96f,.27f),4);
+        BookButton(root.transform,"<  ANTERIOR",new Vector2(.04f,.025f),new Vector2(.27f,.105f),PreviousSurvey,BookLeather);
         return root;
+    }
+
+    private void SurveyChoice(Transform parent,string label,Vector2 min,Vector2 max,int value)
+    {
+        var choice=BookButton(parent,label,min,max,()=>AnswerSurvey(value),new Color(.94f,.88f,.77f));
+        var text=choice.GetComponentInChildren<TMP_Text>();text.color=BookInk;text.fontSize=19;
+        text.enableAutoSizing=true;text.fontSizeMin=16;text.fontSizeMax=19;
+        var strip=Panel(choice.transform,"Hilo_De_Respuesta",TextileGrana);
+        SetRect(strip.GetComponent<RectTransform>(),new Vector2(0,.08f),new Vector2(.01f,.92f));
+        strip.GetComponent<Image>().raycastTarget=false;
     }
 
     private void AnswerSurvey(int answer)
@@ -889,8 +886,11 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
 
     private void RefreshSurvey()
     {
-        surveyText.text = "Pregunta " + (surveyIndex + 1) + " de " + surveyQuestions.Length + "\n\n" + surveyQuestions[surveyIndex]
-            + (surveyAnswers[surveyIndex] > 0 ? "\nRespuesta guardada: " + LikertLabel(surveyAnswers[surveyIndex]) : string.Empty);
+        surveyCounter.text="PREGUNTA "+(surveyIndex+1).ToString("00")+" / "+surveyQuestions.Length.ToString("00");
+        surveyText.text=surveyQuestions[surveyIndex];
+        surveyAnswerNote.text=surveyAnswers[surveyIndex]>0?"Respuesta guardada: "+LikertLabel(surveyAnswers[surveyIndex]):"Puedes revisar tus respuestas con ANTERIOR.";
+        for(int i=0;i<surveyProgress.Length;i++)
+            surveyProgress[i].color=i==surveyIndex?TextileGrana:surveyAnswers[i]>0?ForestGreen:new Color(.75f,.66f,.51f);
     }
 
     private string LikertLabel(int value)
@@ -917,7 +917,10 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
         {
             string path = Path.Combine(Application.persistentDataPath, "evaluacion_ludoteca_xunjuu.json");
             File.WriteAllText(path, JsonUtility.ToJson(record, true));
-            surveyText.text = "Evaluacion guardada correctamente.\nGracias por participar en la prueba piloto.";
+            surveyCounter.text="CUESTIONARIO COMPLETO";
+            surveyText.text = "Evaluación guardada. Gracias por compartir tu experiencia.";
+            surveyAnswerNote.text="Tus respuestas quedaron en este dispositivo.";
+            foreach(var step in surveyProgress)step.color=ForestGreen;
             statusText.text = "Respuestas guardadas en el dispositivo.";
         }
         catch (Exception exception)
@@ -1036,11 +1039,11 @@ public sealed partial class XunjuuLudotecaBrowser : MonoBehaviour
         switch(page)
         {
             case Page.Home:return "Elige una sección, observa sus imágenes y practica a tu ritmo.";
-            case Page.Culture:return "Textiles, territorio y memoria comunitaria: un punto de partida para investigar.";
-            case Page.Gallery:return "Imágenes grandes, contexto y créditos. Toca una tarjeta para darle la vuelta.";
+            case Page.Culture:return "Once capítulos: del pasado documentado a las expresiones culturales del presente.";
+            case Page.Gallery:return "Veinte fotografías con contexto y autoría. Toca las fichas para descubrir su historia.";
             case Page.Fauna:return "Tus registros del recorrido se reúnen aquí. Abre las fichas descubiertas.";
             case Page.Plants:return "Seis plantas del huerto: observa su forma y consulta sus fichas y fuentes.";
-            case Page.Language:return "Vocabulario demostrativo, sujeto a revisión de escritura y variante regional.";
+            case Page.Language:return "Diccionario A–Z por significado. Escucha la voz original desde su fuente en línea.";
             case Page.MiniGame:return "Tres formas de practicar: observar, relacionar y recordar. Sin límite de tiempo.";
             default:return "Comparte tu experiencia. Las respuestas se guardan localmente en este equipo.";
         }

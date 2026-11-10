@@ -74,6 +74,7 @@ public static class XunjuuLudotecaDesignValidation
                 var a=navButtons[i].GetComponent<RectTransform>();var b=navButtons[j].GetComponent<RectTransform>();
                 Check(Mathf.Abs(a.position.y-b.position.y)>Mathf.Min(a.rect.height,b.rect.height)*a.lossyScale.y,"Navigation buttons overlap");
             }
+            await XunjuuLudotecaBookValidation.Validate(browser,canvas,Output);
             foreach(var e in XunjuuFaunaCatalog.Entries)XunjuuFaunaCatalog.RegisterCapture(e.Id);
             foreach(var e in XunjuuMedicinalPlantCatalog.Entries)XunjuuMedicinalPlantCatalog.Register(e.Id);
             var pageType=typeof(XunjuuLudotecaBrowser).GetNestedType("Page",BindingFlags.NonPublic);
@@ -84,8 +85,10 @@ public static class XunjuuLudotecaDesignValidation
                 if(page=="Home")Labels(Field<GameObject>(browser,"homeRoot").transform);
                 if(page=="Fauna")Labels(Field<GameObject>(browser,"faunaRoot").transform);
                 if(page=="Plants")Labels(Field<GameObject>(browser,"plantsRoot").transform);
+                if(page=="Survey")Labels(Field<GameObject>(browser,"surveyRoot").transform);
                 await XunjuuSettlementValidation.CaptureCanvas(canvas,Output+"/"+page+".png");
                 if(page=="Plants")await XunjuuSettlementValidation.CaptureCanvas(canvas,Output+"/Herbolaria-4x3.png",1024,768);
+                if(page=="Survey")await XunjuuSettlementValidation.CaptureCanvas(canvas,Output+"/Evaluacion-4x3.png",1024,768);
                 if(page=="Gallery")
                 {
                     Call(browser,"FlipGalleryCard",0);await Task.Delay(400);
